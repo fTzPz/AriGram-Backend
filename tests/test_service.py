@@ -1,0 +1,284 @@
+import os
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+import jwt
+import pyotp
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+from arigram import promotions
+from arigram.bot import TestBot
+from arigram.identity import ISSUER, TelegramIdentity
+from arigram.main import create_app
+from arigram.store import Store
+from arigram.subscriptions import (
+    DAY, OrderMismatch, authorize_checkout, create_order, record_payment, status,
+)
+
+FOUNDER_ID = 6872024982
+FREE_ID = FOUNDER_ID + 1
+CLIENT_ID = "8265738127"
+TOTP_SECRET = "NBSWY3DPEHPK3PXP" * 2
+WEBHOOK_SECRET = "A" * 40
+
+
+class ServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.jwk = jwt.PyJWK.from_dict(
+            jwt.algorithms.RSAAlgorithm.to_jwk(cls.key.public_key(), as_dict=True),
+            algorithm="RS256",
+        )
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.db_path = Path(directory.name) / "data.sqlite3"
+        self.env = {
+            "ARIGRAM_DB": str(self.db_path),
+            "ARIGRAM_FOUNDER_TELEGRAM_ID": str(FOUNDER_ID),
+            "ARIGRAM_TELEGRAM_CLIENT_ID": CLIENT_ID,
+            "ARIGRAM_CONTROL_TOTP_SECRET": TOTP_SECRET,
+        }
+        with patch.dict(os.environ, self.env, clear=True):
+            self.client = TestClient(create_app(), base_url="https://arigram.example")
+        self.addCleanup(self.client.close)
+        self.store = Store(self.db_path)
+
+    def signed(self, nonce, user_id=FOUNDER_ID, **changes):
+        now = int(time.time())
+        claims = {
+            "iss": ISSUER, "aud": CLIENT_ID, "sub": "persistent-subject",
+            "id": user_id, "iat": now, "exp": now + 300, "nonce": nonce,
+        }
+        claims.update(changes)
+        return jwt.encode(claims, self.key, algorithm="RS256")
+
+    def exchange(self, token):
+        with patch("jwt.PyJWKClient.get_signing_key_from_jwt", return_value=self.jwk):
+            return self.client.post("/v1/login/telegram", json={"id_token": token})
+
+    def sign_in(self, user_id=FOUNDER_ID):
+        res = self.client.post("/v1/login/challenge")
+        self.assertEqual(res.status_code, 200)
+        return self.exchange(self.signed(res.json()["nonce"], user_id))
+
+    def test_founder_gets_lifetime_without_payment_and_mfa_is_separate(self):
+        response = self.sign_in()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "role": "FOUNDER", "plan": "LIFETIME_PREMIUM", "title": "Founder & Developer",
+            "price": 0, "expires_at": None, "all_arigram_features": True,
+        })
+        self.assertEqual(self.client.get("/v1/control/summary").status_code, 403)
+        code = pyotp.TOTP(TOTP_SECRET).now()
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 200)
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 403)
+        self.assertEqual(self.client.get("/v1/control/summary").json()["verified_accounts"], 1)
+        self.assertEqual(self.client.post("/v1/logout").status_code, 200)
+        self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
+
+    def test_free_identity_cannot_elevate(self):
+        response = self.sign_in(FREE_ID)
+        self.assertEqual(response.json()["plan"], "FREE")
+        code = pyotp.TOTP(TOTP_SECRET).now()
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 403)
+
+    def test_support_ownership_founder_reply_and_export(self):
+        create = "/v1/support/tickets"
+        ticket = {"category": "VPN", "description": "Connection drops when changing networks."}
+        self.assertEqual(self.client.post(create, json=ticket).status_code, 401)
+        self.sign_in(FREE_ID)
+        created = self.client.post(create, json=ticket)
+        self.assertEqual(created.status_code, 201)
+        ticket_id = created.json()["id"]
+        reply_path = f"/v1/control/support/{ticket_id}/reply"
+        reply = {"message": "Check the profile endpoint and try again."}
+        self.assertEqual(self.client.get("/v1/control/support").status_code, 403)
+        self.assertEqual(self.client.post(reply_path, json=reply).status_code, 403)
+
+        self.sign_in(FOUNDER_ID + 2)
+        self.assertEqual(self.client.get(create).json(), [])
+        self.assertEqual(self.client.post(f"{create}/{ticket_id}/close").status_code, 404)
+        self.assertEqual(self.client.get("/v1/privacy/export").json()["support_tickets"], [])
+
+        self.sign_in()
+        self.assertEqual(self.client.get("/v1/control/support").status_code, 403)
+        self.assertEqual(self.client.post(reply_path, json=reply).status_code, 403)
+        code = pyotp.TOTP(TOTP_SECRET).now()
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 200)
+        queue = self.client.get("/v1/control/support").json()
+        self.assertEqual([item["id"] for item in queue], [ticket_id])
+        self.assertNotIn("telegram_id", queue[0])
+        self.assertEqual(self.client.post(reply_path, json=reply).json(), {"status": "ANSWERED"})
+        self.assertEqual(self.client.post(reply_path, json=reply).status_code, 409)
+        self.assertEqual(self.client.get("/v1/control/support").json(), [])
+        with self.store.transaction() as db:
+            audited = db.execute("SELECT COUNT(*) FROM control_audit WHERE action = ?",
+                                 (f"support_reply:{ticket_id}",)).fetchone()[0]
+            self.assertEqual(audited, 1)
+
+        self.sign_in(FREE_ID)
+        answered = self.client.get(create).json()[0]
+        self.assertEqual(answered["reply"], reply["message"])
+        self.assertEqual(answered["status"], "ANSWERED")
+        for _ in range(2):
+            self.assertEqual(self.client.post(f"{create}/{ticket_id}/close").json(), {"status": "CLOSED"})
+        exported = self.client.get("/v1/privacy/export").json()["support_tickets"][0]
+        self.assertEqual(exported["description"], ticket["description"])
+        self.assertEqual(exported["status"], "CLOSED")
+
+    def test_support_validates_message_and_limits_tickets(self):
+        self.sign_in(FREE_ID)
+        endpoint = "/v1/support/tickets"
+        self.assertEqual(self.client.post(endpoint, json={
+            "category": "BUG", "description": " " * 20,
+        }).status_code, 422)
+        self.assertEqual(self.client.post(endpoint, json={
+            "category": "INVALID", "description": "A valid text description",
+        }).status_code, 422)
+        ticket = {"category": "BUG", "description": "A valid text description"}
+        for _ in range(5):
+            self.assertEqual(self.client.post(endpoint, json=ticket).status_code, 201)
+        self.assertEqual(self.client.post(endpoint, json=ticket).status_code, 429)
+
+    def test_claim_validation_and_replay(self):
+        response = self.client.post("/v1/login/challenge")
+        nonce = response.json()["nonce"]
+        now = int(time.time())
+        invalid = (
+            self.signed(nonce, aud="another-client"),
+            self.signed(nonce, iss="https://example.test"),
+            self.signed(nonce, exp=now - 60),
+            self.signed(nonce, iat=now - 600),
+            self.signed(nonce, iat=now + 600),
+            self.signed("another-nonce"),
+            self.signed(nonce, user_id=True),
+            jwt.encode({"id": FOUNDER_ID}, "a" * 32, algorithm="HS256"),
+            jwt.encode({"id": FOUNDER_ID}, None, algorithm="none"),
+        )
+        for token in invalid:
+            with self.subTest(token_length=len(token)):
+                self.assertEqual(self.exchange(token).status_code, 401)
+        good = self.signed(nonce)
+        self.assertEqual(self.exchange(good).status_code, 200)
+        self.client.cookies.set("__Host-ari_challenge", nonce)
+        self.assertEqual(self.exchange(good).status_code, 401)
+
+    def test_checkout_binding_and_concurrent_payment_delivery(self):
+        now = int(time.time())
+        order = create_order(self.store, FREE_ID, 100, now)
+        self.assertFalse(authorize_checkout(self.store, FOUNDER_ID, order, 100, "XTR", "q", now))
+        self.assertFalse(authorize_checkout(self.store, FREE_ID, order, 99, "XTR", "q", now))
+        self.assertFalse(authorize_checkout(self.store, FREE_ID, order, 100, "EUR", "q", now))
+        self.assertTrue(authorize_checkout(self.store, FREE_ID, order, 100, "XTR", "q", now))
+        self.assertFalse(authorize_checkout(self.store, FREE_ID, order, 100, "XTR", "different", now))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(
+                lambda _: record_payment(self.store, FREE_ID, order, 100, "XTR", "charge", now),
+                range(8),
+            ))
+        self.assertEqual(sum(outcomes), 1)
+        self.assertEqual(status(self.store, FREE_ID, FOUNDER_ID, now)["expires_at"], now + 30 * DAY)
+        self.assertEqual(status(self.store, FREE_ID, FOUNDER_ID, now + 30 * DAY)["plan"], "FREE")
+        with self.assertRaises(OrderMismatch):
+            record_payment(self.store, FREE_ID, order, 1, "XTR", "different", now)
+
+    def test_renewal_refund_and_reverse_order_delivery(self):
+        now = int(time.time())
+        orders = [create_order(self.store, FREE_ID, 100, now) for _ in range(3)]
+        for index, order in enumerate(orders):
+            self.assertTrue(authorize_checkout(self.store, FREE_ID, order, 100, "XTR", str(index), now))
+        for index in range(2):
+            record_payment(self.store, FREE_ID, orders[index], 100, "XTR", str(index), now + index)
+        self.assertEqual(status(self.store, FREE_ID, None, now)["expires_at"], now + 60 * DAY)
+        self.assertTrue(record_payment(self.store, FREE_ID, orders[1], 100, "XTR", "1", now + 20, refund=True))
+        self.assertFalse(record_payment(self.store, FREE_ID, orders[1], 100, "XTR", "1", now + 20, refund=True))
+        self.assertTrue(record_payment(self.store, FREE_ID, orders[2], 100, "XTR", "2", now + 30, refund=True))
+        self.assertFalse(record_payment(self.store, FREE_ID, orders[2], 100, "XTR", "2", now + 2))
+        self.assertEqual(status(self.store, FREE_ID, None, now)["expires_at"], now + 30 * DAY)
+
+    def test_promotion_requires_mfa_and_is_atomically_limited(self):
+        parameters = {"duration_days": 30, "max_uses": 1, "validity_days": 7}
+        self.sign_in()
+        self.assertEqual(self.client.post("/v1/control/promos", json=parameters).status_code, 403)
+        code = pyotp.TOTP(TOTP_SECRET).now()
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 200)
+        created = self.client.post("/v1/control/promos", json=parameters)
+        self.assertEqual(created.status_code, 200)
+        promo = created.json()["code"]
+        self.assertEqual(self.client.post("/v1/promos/redeem", json={"code": promo}).status_code, 409)
+        users = (FREE_ID, FREE_ID + 1)
+        now = int(time.time())
+        for user in users:
+            self.sign_in(user)
+
+        def redeem(user):
+            try:
+                promotions.redeem(self.store, user, promo, now)
+            except promotions.PromotionUnavailable:
+                return False
+            return True
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(redeem, users))
+        self.assertEqual(sum(outcomes), 1)
+        winner = users[outcomes.index(True)]
+        self.assertEqual(self.sign_in(winner).json()["plan"], "PREMIUM")
+        self.assertEqual(self.client.post("/v1/promos/redeem", json={"code": promo}).status_code, 409)
+        payload = self.client.get("/v1/privacy/export").json()
+        self.assertEqual(payload["telegram_id"], str(winner))
+        self.assertEqual(payload["promotion_redemptions"], [{"occurred_at": now, "duration_days": 30}])
+        other = users[outcomes.index(False)]
+        self.assertEqual(self.sign_in(other).json()["plan"], "FREE")
+        self.assertEqual(self.client.get("/v1/privacy/export").json()["promotion_redemptions"], [])
+        self.assertEqual(self.client.post("/v1/control/promos", json=parameters).status_code, 403)
+
+    def test_webhook_authentication_and_subscription_visibility(self):
+        env = self.env | {
+            "ARIGRAM_TEST_BOT_TOKEN": "1234:test_token",
+            "ARIGRAM_TEST_WEBHOOK_SECRET": WEBHOOK_SECRET,
+            "ARIGRAM_TEST_30_DAY_PRICE_XTR": "100",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            bot_client = TestClient(create_app(), base_url="https://arigram.example")
+        self.addCleanup(bot_client.close)
+        endpoint = "/v1/bot/test/webhook"
+        now = int(time.time())
+        headers = {"X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET}
+        order = create_order(self.store, FREE_ID, 100, now)
+        checkout = {"update_id": 1, "pre_checkout_query": {
+            "id": "req", "from": {"id": FREE_ID}, "invoice_payload": order,
+            "currency": "XTR", "total_amount": 100,
+        }}
+        self.assertEqual(bot_client.post(endpoint, json=checkout).status_code, 403)
+        with patch.object(TestBot, "send") as send:
+            self.assertEqual(bot_client.post(endpoint, json=checkout, headers=headers).status_code, 200)
+            send.assert_called_once_with("answerPreCheckoutQuery", pre_checkout_query_id="req", ok=True)
+        payment = {"update_id": 2, "message": {
+            "date": now, "chat": {"id": FREE_ID, "type": "private"}, "from": {"id": FREE_ID},
+            "successful_payment": {
+                "invoice_payload": order, "currency": "XTR", "total_amount": 100,
+                "telegram_payment_charge_id": "test-charge",
+            },
+        }}
+        self.assertEqual(bot_client.post(endpoint, json=payment, headers=headers).status_code, 200)
+        self.assertEqual(bot_client.post(endpoint, json=payment, headers=headers).status_code, 200)
+        self.assertEqual(self.sign_in(FREE_ID).json()["plan"], "PREMIUM")
+        self.assertEqual(self.client.get("/v1/subscription").json()["expires_at"], now + 30 * DAY)
+        self.assertEqual(len(self.client.get("/v1/payments").json()["payments"]), 1)
+        export = self.client.get("/v1/privacy/export").json()
+        self.assertEqual(len(export["test_payments"]), 1)
+        self.sign_in(FREE_ID + 1)
+        self.assertEqual(self.client.get("/v1/payments").json()["payments"], [])
+        self.assertEqual(self.client.get("/v1/privacy/export").json()["test_payments"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

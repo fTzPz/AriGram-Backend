@@ -1,0 +1,8 @@
+---
+- name: Configure owned AriVPN nodes
+  hosts: arivpn
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - arivpn_node

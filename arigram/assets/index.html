@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AriGram</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="https://oauth.telegram.org/js/telegram-login.js?6"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>AriGram</h1>
+    <p id="status" role="status"></p>
+    <button id="login" hidden>Войти через Telegram</button>
+    <button id="logout" hidden>Выйти</button>
+    <a id="export" href="/v1/privacy/export" hidden>Скачать мои данные AriGram</a>
+    <form id="redeem" hidden>
+      <label for="promo">Промокод AriGram</label>
+      <input id="promo" name="promo" autocomplete="off" maxlength="32" required>
+      <button>Активировать</button>
+    </form>
+    <form id="mfa" hidden>
+      <label for="code">Код из приложения-аутентификатора</label>
+      <input id="code" inputmode="numeric" name="code" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+      <button>Открыть AriGram Control</button>
+    </form>
+    <dl id="summary" hidden></dl>
+    <form id="new-promo" hidden>
+      <label for="duration-days">Дни Premium</label>
+      <input type="number" id="duration-days" name="duration_days" min="1" max="365" value="30" required>
+      <label for="max-uses">Количество активаций</label>
+      <input type="number" id="max-uses" name="max_uses" min="1" max="1000" value="1" required>
+      <label for="validity-days">Срок действия кода в днях</label>
+      <input type="number" id="validity-days" name="validity_days" min="1" max="365" value="7" required>
+      <button>Создать промокод</button>
+      <output id="new-promo-result" aria-live="polite"></output>
+    </form>
+    <section id="support" hidden>
+      <h2>AriGram Support</h2>
+      <form id="new-ticket">
+        <label for="ticket-category">Категория</label>
+        <select id="ticket-category" name="category" required>
+          <option value="VPN">VPN</option>
+          <option value="SUBSCRIPTION">Подписка</option>
+          <option value="PAYMENT">Оплата</option>
+          <option value="REFUND">Возврат</option>
+          <option value="BUG">Ошибка приложения</option>
+          <option value="SECURITY">Уязвимость</option>
+          <option value="OTHER">Другое</option>
+        </select>
+        <label for="ticket-description">Опишите проблему</label>
+        <textarea id="ticket-description" name="description" rows="4" minlength="10" maxlength="2000"
+                  aria-describedby="ticket-privacy" required></textarea>
+        <small id="ticket-privacy">Исключите пароли, коды входа, приватные ключи и данные карт.</small>
+        <button>Отправить обращение</button>
+      </form>
+      <p id="support-status" role="status"></p>
+      <ul id="ticket-history"></ul>
+    </section>
+    <section id="control-support" hidden>
+      <h2>Очередь поддержки</h2>
+      <button id="refresh-queue">Обновить очередь</button>
+      <p id="queue-status" role="status"></p>
+      <ul id="ticket-queue"></ul>
+    </section>
+  </main>
+</body>
+</html>

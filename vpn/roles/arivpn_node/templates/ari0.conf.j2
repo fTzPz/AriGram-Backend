@@ -1,0 +1,13 @@
+[Interface]
+Address = {{ arivpn_address }}
+ListenPort = {{ arivpn_port }}
+PostUp = nft -f /etc/wireguard/ari0.nft
+PostUp = wg set %i private-key /etc/wireguard/ari0.key
+PostDown = nft delete table ip arivpn_edge
+
+{% for peer in arivpn_peers %}
+[Peer]
+PublicKey = {{ peer.public_key }}
+AllowedIPs = {{ peer.address }}/32
+
+{% endfor %}

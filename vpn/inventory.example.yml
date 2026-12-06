@@ -1,0 +1,5 @@
+# Populate with the addresses of owned and authorized VPN hosts.
+all:
+  children:
+    arivpn:
+      hosts: {}

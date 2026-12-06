@@ -1,0 +1,97 @@
+---
+- name: Require an explicitly configured Linux egress interface and IPv4 pool
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == "Debian"
+      - arivpn_egress is defined
+      - arivpn_egress in ansible_facts.interfaces
+      - arivpn_egress is match('^[a-zA-Z0-9_.-]{1,15}$')
+      - arivpn_egress != "ari0"
+      - arivpn_address is defined
+      - arivpn_port is defined
+      - arivpn_peers is defined
+      - arivpn_peers is sequence
+
+- name: Validate the routing and peer configuration locally
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/validate_config.py"
+    stdin: '{{ {"address": arivpn_address, "port": arivpn_port, "peers": arivpn_peers} | to_json }}'
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Install WireGuard and nftables
+  ansible.builtin.apt:
+    name: [wireguard-tools, nftables]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the WireGuard private directory
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    mode: '0700'
+
+- name: Generate the VPN private key on its node
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      temp="$(mktemp /etc/wireguard/ari0.key.XXXXXXXX)"
+      trap 'rm -f "$temp"' EXIT
+      wg genkey > "$temp"
+      mv "$temp" /etc/wireguard/ari0.key
+    creates: /etc/wireguard/ari0.key
+  no_log: true
+
+- name: Install isolated nftables rules
+  ansible.builtin.template:
+    src: ari0.nft.j2
+    dest: /etc/wireguard/ari0.nft
+    owner: root
+    group: root
+    mode: '0600'
+    validate: /usr/sbin/nft -c -f %s
+  notify: Restart AriVPN
+
+- name: Install WireGuard configuration
+  ansible.builtin.template:
+    src: ari0.conf.j2
+    dest: /etc/wireguard/ari0.conf
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Restart AriVPN
+
+- name: Persist IPv4 forwarding on this dedicated VPN node
+  ansible.builtin.copy:
+    content: "net.ipv4.ip_forward = 1\n"
+    dest: /etc/sysctl.d/85-arivpn.conf
+    mode: '0644'
+  register: arivpn_sysctl
+
+- name: Enable IPv4 forwarding
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/85-arivpn.conf
+  when: arivpn_sysctl.changed
+
+- name: Apply pending interface changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the configured interface
+  ansible.builtin.systemd_service:
+    name: wg-quick@ari0
+    state: started
+    enabled: true
+
+- name: Read node public identity
+  ansible.builtin.command: wg show ari0 public-key
+  register: arivpn_public_key
+  changed_when: false
+
+- name: Report node public identity
+  ansible.builtin.debug:
+    msg: "{{ arivpn_public_key.stdout }}"
