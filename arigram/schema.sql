@@ -77,3 +77,11 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 );
 CREATE INDEX IF NOT EXISTS support_owner ON support_tickets (telegram_id, created_at);
 CREATE INDEX IF NOT EXISTS support_queue ON support_tickets (status, created_at);
+
+CREATE TABLE IF NOT EXISTS vpn_health (
+    node_id TEXT PRIMARY KEY,
+    generation TEXT NOT NULL,
+    observed_at INTEGER NOT NULL,
+    ready INTEGER NOT NULL CHECK (ready IN (0, 1)),
+    load_percent INTEGER NOT NULL CHECK (load_percent BETWEEN 0 AND 100)
+);

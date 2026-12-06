@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from arigram import control, promotions, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
+from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.identity import TelegramIdentity, telegram_id
 from arigram.store import Store
 from arigram.subscriptions import OrderMismatch, status
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
     founder_id = telegram_id(int(founder_setting)) if founder_setting else None
     client_id = os.getenv("ARIGRAM_TELEGRAM_CLIENT_ID")
     identity = TelegramIdentity(client_id) if client_id else None
+    catalog = Catalog(os.getenv("ARIGRAM_VPN_CATALOG"))
     totp = os.getenv("ARIGRAM_CONTROL_TOTP_SECRET")
     if totp and not re.fullmatch(r"[A-Z2-7]{32}", totp):
         raise ValueError("Control requires a random 160-bit base32 TOTP secret")
@@ -168,6 +170,29 @@ def create_app() -> FastAPI:
     def subscription(request: Request):
         row = session(request)
         return status(store, row["telegram_id"], founder_id, int(time.time()))
+
+    @app.get("/v1/vpn/catalog")
+    def vpn_catalog(request: Request, pool: Pool | None = None):
+        now = int(time.time())
+        premium = False
+        if SESSION in request.cookies:
+            account = status(store, session(request)["telegram_id"], founder_id, now)
+            premium = account["plan"] in ("PREMIUM", "LIFETIME_PREMIUM")
+        return {"servers": catalog.list(store, now, pool=pool, premium=premium)}
+
+    @app.get("/v1/control/vpn")
+    def vpn_control(request: Request):
+        control_session(request)
+        return {"servers": catalog.list(store, int(time.time()), control=True)}
+
+    @app.post("/v1/vpn/health/{node_id}")
+    def vpn_health(node_id: NodeId, report: Report, request: Request):
+        node = catalog.authenticate(node_id, request.headers.get("authorization", ""))
+        if node is None:
+            raise HTTPException(401, "Invalid node authorization")
+        if not catalog.record(store, node, report, int(time.time())):
+            raise HTTPException(409, "Health report is outside its time window or already recorded")
+        return {"ok": True}
 
     @app.get("/v1/payments")
     def payments(request: Request):

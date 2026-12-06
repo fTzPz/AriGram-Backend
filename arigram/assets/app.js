@@ -14,6 +14,10 @@ const controlSupport = document.querySelector("#control-support");
 const ticketQueue = document.querySelector("#ticket-queue");
 const queueStatus = document.querySelector("#queue-status");
 const ticketStates = {OPEN: "Открыто", ANSWERED: "Есть ответ", CLOSED: "Закрыто"};
+const controlVpn = document.querySelector("#control-vpn");
+const vpnNodes = document.querySelector("#vpn-nodes");
+const vpnStatus = document.querySelector("#vpn-status");
+const vpnStates = {READY: "Интерфейс готов", DOWN: "Интерфейс недоступен", UNKNOWN: "Нет свежего отчёта"};
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -94,7 +98,8 @@ mfa.addEventListener("submit", async (event) => {
   summary.hidden = false;
   newPromo.hidden = false;
   controlSupport.hidden = false;
-  await loadQueue();
+  controlVpn.hidden = false;
+  await Promise.all([loadQueue(), loadVpnNodes()]);
   statusText.textContent = "AriGram Control";
 });
 
@@ -230,6 +235,37 @@ async function loadQueue() {
 document.querySelector("#refresh-queue").onclick = () => {
   loadQueue().catch(() => { queueStatus.textContent = "Очередь сейчас недоступна."; });
 };
+
+async function loadVpnNodes() {
+  try {
+    const response = await api("/v1/control/vpn");
+    if (!response.ok) {
+      vpnNodes.replaceChildren();
+      vpnStatus.textContent = "Повторите вход в AriGram Control.";
+      return;
+    }
+    const {servers} = await response.json();
+    vpnNodes.replaceChildren();
+    vpnStatus.textContent = servers.length ? "" : "В каталоге пока нет настроенных узлов.";
+    for (const server of servers) {
+      const item = document.createElement("li");
+      const label = document.createElement("strong");
+      const pool = server.pool === "EUROPE" ? "Europe" : "Mobile";
+      label.textContent = `${server.id} · ${pool} · ${server.country}`;
+      const details = document.createElement("p");
+      details.textContent = vpnStates[server.state];
+      if (server.load_percent !== null) {
+        details.textContent += ` · нагрузка ${server.load_percent}%`;
+      }
+      item.append(label, details);
+      vpnNodes.append(item);
+    }
+  } catch {
+    vpnStatus.textContent = "Статус узлов сейчас недоступен.";
+  }
+}
+
+document.querySelector("#refresh-vpn").onclick = loadVpnNodes;
 
 (async () => {
   const response = await api("/v1/subscription");

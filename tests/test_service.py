@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import time
@@ -15,7 +16,7 @@ from arigram import promotions
 from arigram.bot import TestBot
 from arigram.identity import ISSUER, TelegramIdentity
 from arigram.main import create_app
-from arigram.store import Store
+from arigram.store import Store, digest
 from arigram.subscriptions import (
     DAY, OrderMismatch, authorize_checkout, create_order, record_payment, status,
 )
@@ -147,6 +148,55 @@ class ServiceTests(unittest.TestCase):
         for _ in range(5):
             self.assertEqual(self.client.post(endpoint, json=ticket).status_code, 201)
         self.assertEqual(self.client.post(endpoint, json=ticket).status_code, 429)
+
+    def test_vpn_catalog_requires_fresh_authorized_health_and_applies_tier(self):
+        endpoint = "/v1/vpn/catalog"
+        self.assertEqual(self.client.get(endpoint).json(), {"servers": []})
+        manifest = self.db_path.with_name("vpn-nodes.json")
+        free_token = "F" * 43
+        premium_token = "P" * 43
+        manifest.write_text(json.dumps([
+            {"id": "test-eu", "pool": "EUROPE", "country": "DE", "host": "eu.example.invalid",
+             "port": 51820, "tier": "FREE", "token_digest": digest(free_token)},
+            {"id": "test-mobile", "pool": "MOBILE", "country": "FI", "host": "mobile.example.invalid",
+             "port": 51820, "tier": "PREMIUM", "token_digest": digest(premium_token)},
+        ]))
+        with patch.dict(os.environ, self.env | {"ARIGRAM_VPN_CATALOG": str(manifest)}, clear=True):
+            self.client = TestClient(create_app(), base_url="https://arigram.example")
+        self.addCleanup(self.client.close)
+        now = int(time.time())
+        report = {"observed_at": now, "ready": True, "load_percent": 12}
+        free_health = "/v1/vpn/health/test-eu"
+        free_auth = {"Authorization": f"Bearer {free_token}"}
+        self.assertEqual(self.client.get(endpoint).json(), {"servers": []})
+        self.assertEqual(self.client.post(free_health, json=report).status_code, 401)
+        self.assertEqual(self.client.post(free_health, json=report,
+                         headers={"Authorization": f"Bearer {premium_token}"}).status_code, 401)
+        self.assertEqual(self.client.post(free_health, json=report | {"observed_at": now - 121},
+                         headers=free_auth).status_code, 409)
+        self.assertEqual(self.client.post(free_health, json=report, headers=free_auth).status_code, 200)
+        self.assertEqual(self.client.post(free_health, json=report, headers=free_auth).status_code, 409)
+        self.assertEqual(self.client.post("/v1/vpn/health/test-mobile", json=report,
+                         headers={"Authorization": f"Bearer {premium_token}"}).status_code, 200)
+        public = self.client.get(endpoint).json()["servers"]
+        self.assertEqual([server["id"] for server in public], ["test-eu"])
+        self.assertNotIn("token_digest", public[0])
+
+        self.sign_in(FREE_ID)
+        self.assertEqual(self.client.get(endpoint, params={"pool": "MOBILE"}).json(), {"servers": []})
+        self.assertEqual(self.client.get("/v1/control/vpn").status_code, 403)
+        self.sign_in()
+        mobile = self.client.get(endpoint, params={"pool": "MOBILE"}).json()["servers"]
+        self.assertEqual([server["id"] for server in mobile], ["test-mobile"])
+        self.assertEqual(self.client.get("/v1/control/vpn").status_code, 403)
+        code = pyotp.TOTP(TOTP_SECRET).now()
+        self.assertEqual(self.client.post("/v1/control/elevate", json={"code": code}).status_code, 200)
+        admin = self.client.get("/v1/control/vpn").json()["servers"]
+        self.assertEqual([server["state"] for server in admin], ["READY", "READY"])
+        with self.store.transaction(write=True) as db:
+            db.execute("UPDATE vpn_health SET observed_at = ? WHERE node_id = ?", (now - 121, "test-mobile"))
+        self.assertEqual(self.client.get(endpoint, params={"pool": "MOBILE"}).json(), {"servers": []})
+        self.assertEqual(self.client.get("/v1/control/vpn").json()["servers"][1]["state"], "UNKNOWN")
 
     def test_claim_validation_and_replay(self):
         response = self.client.post("/v1/login/challenge")
