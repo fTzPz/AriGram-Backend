@@ -5,6 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
+LOGIN_CHALLENGE_TTL = 300
+
+
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
@@ -37,7 +40,7 @@ class Store:
         with self.transaction(write=True) as db:
             db.execute("DELETE FROM login_challenges WHERE expires_at <= ?", (now,))
             db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
-            db.execute("INSERT INTO login_challenges VALUES (?, ?)", (digest(nonce), now + 300))
+            db.execute("INSERT INTO login_challenges VALUES (?, ?)", (digest(nonce), now + LOGIN_CHALLENGE_TTL))
         return nonce
 
     def sign_in(self, nonce: str, user_id: int, now: int) -> str | None:

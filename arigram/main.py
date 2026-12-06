@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import time
@@ -13,14 +14,20 @@ from starlette.concurrency import run_in_threadpool
 from arigram import ari_ai, control, notes, promotions, releases, rub_payments, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
-from arigram.identity import TelegramIdentity, telegram_id
-from arigram.store import Store
+from arigram.identity import REQUIRED_CLAIMS, LoginChallengeError, TelegramIdentity, telegram_id
+from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, status
 
 SESSION = "__Host-ari_session"
 CHALLENGE = "__Host-ari_challenge"
 COOKIE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 ASSETS = Path(__file__).with_name("assets")
+LOGIN_LOG = logging.getLogger("uvicorn.error.arigram.login")
+
+
+def login_failure(status_code: int, detail: str, reason: str, diagnostic: str | None = None) -> HTTPException:
+    LOGIN_LOG.warning("Telegram sign-in rejected: %s", diagnostic or reason)
+    return HTTPException(status_code, detail, headers={"X-AriGram-Login-Result": reason})
 
 
 class Login(BaseModel):
@@ -172,29 +179,37 @@ def create_app() -> FastAPI:
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = store.create_nonce(int(time.time()))
-        set_cookie(response, CHALLENGE, nonce, 300)
-        return {"client_id": identity.client_id, "nonce": nonce}
+        set_cookie(response, CHALLENGE, nonce, LOGIN_CHALLENGE_TTL)
+        return {"client_id": identity.client_id, "nonce": nonce, "expires_in": LOGIN_CHALLENGE_TTL}
 
     @app.post("/v1/login/telegram")
     def login(payload: Login, request: Request, response: Response):
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
-        nonce = cookie(request, CHALLENGE)
+        nonce = request.cookies.get(CHALLENGE, "")
+        if not COOKIE_PATTERN.fullmatch(nonce):
+            raise login_failure(401, "Session or login challenge required", "challenge-cookie")
         try:
             user_id = identity.verify(payload.id_token, nonce)
         except jwt.PyJWKClientConnectionError:
-            raise HTTPException(503, "Telegram Login is temporarily unavailable") from None
-        except (jwt.PyJWTError, ValueError, TypeError):
-            raise HTTPException(401, "Telegram sign-in could not be verified") from None
+            raise login_failure(503, "Telegram Login is temporarily unavailable", "provider-keys") from None
+        except LoginChallengeError:
+            raise login_failure(401, "Telegram sign-in could not be verified", "challenge-mismatch") from None
+        except jwt.MissingRequiredClaimError as error:
+            reason = f"missing-{error.claim}" if error.claim in REQUIRED_CLAIMS else "missing-claim"
+            raise login_failure(401, "Telegram sign-in could not be verified", "token", reason) from None
+        except (jwt.PyJWTError, ValueError, TypeError) as error:
+            raise login_failure(401, "Telegram sign-in could not be verified", "token", type(error).__name__) from None
         now = int(time.time())
         token = store.sign_in(nonce, user_id, now)
         if token is None:
-            raise HTTPException(401, "Login challenge expired or already used")
+            raise login_failure(401, "Login challenge expired or already used", "challenge-expired")
         previous = request.cookies.get(SESSION, "")
         if COOKIE_PATTERN.fullmatch(previous):
             store.sign_out(previous)
         set_cookie(response, SESSION, token, 86400)
         response.delete_cookie(CHALLENGE, secure=True, httponly=True, samesite="strict")
+        LOGIN_LOG.info("Telegram sign-in confirmed")
         return status(store, user_id, founder_id, now)
 
     @app.post("/v1/logout")

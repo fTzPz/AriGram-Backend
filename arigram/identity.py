@@ -7,6 +7,11 @@ from jwt import PyJWKClient
 ISSUER = "https://oauth.telegram.org"
 TELEGRAM_ID_MAX = (1 << 52) - 1
 TOKEN_ALGORITHMS = ("RS256", "ES256", "EdDSA", "ES256K")
+REQUIRED_CLAIMS = ("iss", "aud", "sub", "id", "iat", "exp", "nonce")
+
+
+class LoginChallengeError(ValueError):
+    pass
 
 
 def telegram_id(value: int) -> int:
@@ -30,9 +35,9 @@ class TelegramIdentity:
             algorithms=TOKEN_ALGORITHMS,
             audience=self.client_id,
             issuer=ISSUER,
-            options={"require": ["iss", "aud", "sub", "id", "iat", "exp", "nonce"]},
+            options={"require": REQUIRED_CLAIMS},
             leeway=5,
         )
         if claims["nonce"] != nonce or claims["iat"] < int(time.time()) - 300:
-            raise ValueError("Invalid or stale challenge")
+            raise LoginChallengeError("Invalid or stale challenge")
         return telegram_id(claims["id"])

@@ -253,8 +253,11 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(self.exchange(token).status_code, 401)
         good = self.signed(nonce)
         self.assertEqual(self.exchange(good).status_code, 200)
+        self.assertEqual(self.exchange(good).headers["x-arigram-login-result"], "challenge-cookie")
         self.client.cookies.set("__Host-ari_challenge", nonce)
-        self.assertEqual(self.exchange(good).status_code, 401)
+        replay = self.exchange(good)
+        self.assertEqual(replay.status_code, 401)
+        self.assertEqual(replay.headers["x-arigram-login-result"], "challenge-expired")
 
     def test_checkout_binding_and_concurrent_payment_delivery(self):
         now = int(time.time())

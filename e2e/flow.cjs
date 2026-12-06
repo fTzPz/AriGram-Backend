@@ -59,9 +59,14 @@ async function browserContext(browser, founder) {
 async function check(browser) {
   const context = await browserContext(browser, false);
   const page = await context.newPage();
+  await page.clock.install();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin);
+  await page.getByRole("button", {name: "Войти через Telegram"}).waitFor();
+  await page.clock.fastForward(286000);
+  await page.getByRole("button", {name: "Войти через Telegram"}).click();
+  await expectText(page, "#status", "Запрос на вход обновлён");
   await page.getByRole("button", {name: "Войти через Telegram"}).click();
   await expectText(page, "#status", "AriGram FREE");
   const session = (await context.cookies()).find(cookie => cookie.name === "__Host-ari_session");

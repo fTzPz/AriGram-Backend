@@ -150,6 +150,8 @@ rubPay.addEventListener("click", async () => {
 });
 
 async function prepareLogin() {
+  const requestedAt = Date.now();
+  login.disabled = true;
   const response = await api("/v1/login/challenge", {});
   if (!response.ok) {
     statusText.textContent = "Вход через Telegram сейчас недоступен.";
@@ -170,21 +172,51 @@ async function prepareLogin() {
     return;
   }
   const challenge = await response.json();
+  const refreshAfter = requestedAt + (challenge.expires_in - 15) * 1000;
   login.hidden = false;
+  login.disabled = false;
   statusText.textContent = "Войдите для доступа к аккаунту AriGram.";
-  login.onclick = () => window.Telegram.Login.auth(
-    {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce},
-    async (data) => {
-      if (!data?.id_token) return;
-      const verified = await api("/v1/login/telegram", {id_token: data.id_token});
-      if (verified.ok) {
-        location.reload();
-      } else {
-        await prepareLogin();
-        statusText.textContent = "Вход не подтверждён. Повторите попытку.";
-      }
-    },
-  );
+  login.onclick = () => {
+    if (Date.now() >= refreshAfter) {
+      retryLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
+      return;
+    }
+    window.Telegram.Login.auth(
+      {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce},
+      finishTelegramLogin,
+    );
+  };
+}
+
+async function retryLogin(message) {
+  try {
+    await prepareLogin();
+    if (!login.disabled) statusText.textContent = message;
+  } catch {
+    statusText.textContent = "Не удалось обновить запрос. Перезагрузите страницу.";
+  }
+}
+
+async function finishTelegramLogin(data) {
+  if (!data?.id_token) return;
+  login.disabled = true;
+  try {
+    const verified = await api("/v1/login/telegram", {id_token: data.id_token});
+    if (verified.ok) {
+      location.reload();
+      return;
+    }
+    const reason = verified.headers.get("X-AriGram-Login-Result");
+    if (reason?.startsWith("challenge-")) {
+      await retryLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
+    } else if (reason === "provider-keys") {
+      await retryLogin("Не удалось связаться с Telegram. Попробуйте через минуту.");
+    } else {
+      await retryLogin("Telegram вернул ответ, который сервер не смог подтвердить. Повторите вход.");
+    }
+  } catch {
+    await retryLogin("Связь с AriGram прервалась. Повторите вход.");
+  }
 }
 
 logout.addEventListener("click", async () => {
