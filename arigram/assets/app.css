@@ -16,3 +16,7 @@ small { display: block; margin: .4rem 0; color: #c4bbd3; }
 ul { padding: 0; list-style-type: none; }
 li { margin: .75rem 0; padding: 1rem; border-radius: .55rem; background: #1b1428; overflow-wrap: anywhere; }
 li p { white-space: pre-wrap; }
+nav { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin-block: 1.15rem; }
+.multiline { white-space: pre-wrap; overflow-wrap: anywhere; }
+section[id] { scroll-margin-block: 1rem; }
+input:not([type="checkbox"]), select { max-width: 100%; box-sizing: border-box; }

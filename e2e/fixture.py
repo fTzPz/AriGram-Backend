@@ -1,0 +1,149 @@
+"""Loopback-only provider fixtures for the browser test."""
+
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import jwt
+import uvicorn
+from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import BaseModel
+
+from arigram.identity import ISSUER
+from arigram.main import create_app
+
+HOST = "arigram.test"
+ORIGIN = f"https://{HOST}"
+CLIENT_ID = "123456789"
+USER = 4242
+FOUNDER = 4243
+SHOP = "123456"
+PRICE = "149.90"
+RUB_KEY = "local-e2e-sandbox-credential"
+RUB_PATH = "/v1/payments/rub/webhook/" + "L" * 43
+BOT_PATH = "/v1/bot/test/webhook"
+BOT_HEADER = {"X-Telegram-Bot-Api-Secret-Token": "L" * 42}
+QUEUE = []
+
+
+class LoginRequest(BaseModel):
+    nonce: str
+    founder: bool = False
+
+
+class Providers:
+    def __init__(self):
+        self.invoice = None
+        self.payment = None
+        self.refund = None
+        self.signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.signer.public_key(), as_dict=True)
+        self.jwk.update(kid="local-pilot", alg="RS256")
+
+    def sign(self, user_id, nonce):
+        now = int(time.time())
+        return jwt.encode({
+            "iss": ISSUER, "aud": CLIENT_ID, "sub": str(user_id), "id": user_id,
+            "iat": now, "exp": now + 300, "nonce": nonce,
+        }, self.signer, algorithm="RS256", headers={"kid": "local-pilot"})
+
+    def rub_request(self, method, url, *, auth, timeout, **kwargs):
+        assert auth == (SHOP, RUB_KEY) and timeout == 5
+        request = httpx.Request(method, url)
+        if method == "POST":
+            assert url == "https://api.yookassa.ru/v3/payments"
+            order = kwargs["json"]
+            order_id = order["metadata"]["arigram_order_id"]
+            assert kwargs["headers"]["Idempotence-Key"] == order_id
+            assert order["amount"] == {"value": PRICE, "currency": "RUB"}
+            assert order["confirmation"]["return_url"] == f"{ORIGIN}/?rub_order={order_id}"
+            self.payment = {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "status": "pending", "paid": False, "amount": order["amount"],
+                "metadata": order["metadata"], "recipient": {"account_id": SHOP}, "test": True,
+                "confirmation": {
+                    "type": "redirect",
+                    "confirmation_url": f"https://yoomoney.ru/checkout/arigram-pilot/{order_id}",
+                },
+            }
+            return httpx.Response(200, json=self.payment, request=request)
+        if self.payment and url == f"https://api.yookassa.ru/v3/payments/{self.payment['id']}":
+            return httpx.Response(200, json=self.payment, request=request)
+        if self.refund and url == f"https://api.yookassa.ru/v3/refunds/{self.refund['id']}":
+            return httpx.Response(200, json=self.refund, request=request)
+        return httpx.Response(404, request=request)
+
+    def bot_request(self, url, *, json, timeout):
+        base = "https://api.telegram.org/bot123456:local-fixture/test/"
+        assert url.startswith(base) and timeout == 4
+        method = url.removeprefix(base)
+        QUEUE.append([method, json])
+        if method == "sendInvoice":
+            assert json["currency"] == "XTR" and json["provider_token"] == ""
+            self.invoice = json
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request("POST", url))
+
+
+def fixture(workdir: Path):
+    os.environ.update({
+        "ARIGRAM_DB": str(workdir / "e2e.sqlite3"),
+        "ARIGRAM_PUBLIC_ORIGIN": ORIGIN,
+        "ARIGRAM_TELEGRAM_CLIENT_ID": CLIENT_ID,
+        "ARIGRAM_FOUNDER_TELEGRAM_ID": str(FOUNDER),
+        "ARIGRAM_TEST_BOT_TOKEN": "123456:local-fixture",
+        "ARIGRAM_TEST_WEBHOOK_SECRET": BOT_HEADER["X-Telegram-Bot-Api-Secret-Token"],
+        "ARIGRAM_TEST_30_DAY_PRICE_XTR": "25",
+        "ARIGRAM_PAY_TEST_BOT_USERNAME": "AriGramFixtureBot",
+        "ARIGRAM_YOOKASSA_TEST_SHOP_ID": SHOP,
+        "ARIGRAM_YOOKASSA_TEST_SECRET": RUB_KEY,
+        "ARIGRAM_YOOKASSA_TEST_WEBHOOK_TOKEN": "L" * 43,
+        "ARIGRAM_YOOKASSA_TEST_30_DAY_PRICE_KOPECKS": "14990",
+    })
+    providers = Providers()
+    app = create_app()
+
+    @app.post("/__fixture/sign")
+    def signed_token(request: LoginRequest):
+        return {"id_token": providers.sign(FOUNDER if request.founder else USER, request.nonce)}
+
+    @app.get("/__fixture/phone")
+    def phone_fixture():
+        return {"user": USER, "invoice": providers.invoice, "calls": QUEUE}
+
+    @app.post("/__fixture/rub/{operation}")
+    def change_rub(operation: str):
+        payment = providers.payment
+        if operation == "capture":
+            del payment["confirmation"]
+            payment.update(
+                status="succeeded", paid=True, captured_at=datetime.now(timezone.utc).isoformat(),
+            )
+            event, ref = "payment.succeeded", payment["id"]
+        elif operation == "refund":
+            providers.refund = {
+                "id": "00000000-0000-4000-8000-000000000002",
+                "payment_id": payment["id"], "status": "succeeded", "amount": payment["amount"],
+            }
+            event, ref = "refund.succeeded", providers.refund["id"]
+        else:
+            raise ValueError("Invalid fixture operation")
+        return {"type": "notification", "event": event, "object": {"id": ref}}
+
+    return app, providers
+
+
+if __name__ == "__main__":
+    work = Path(os.environ["ARIGRAM_E2E_WORK"])
+    app, providers = fixture(work)
+    with (
+        patch("jwt.PyJWKClient.fetch_data", return_value={"keys": [providers.jwk]}),
+        patch("arigram.rub_payments.httpx.request", side_effect=providers.rub_request),
+        patch("arigram.bot.httpx.post", side_effect=providers.bot_request),
+    ):
+        uvicorn.run(
+            app, host="127.0.0.1", port=18443, ssl_certfile=work / "test.crt",
+            ssl_keyfile=work / "test.key", access_log=False,
+        )

@@ -10,7 +10,7 @@ from arigram.store import Store, digest
 
 NodeId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
 SecretDigest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
-Pool = Literal["EUROPE", "MOBILE"]
+Pool = Literal["EUROPE", "MOBILE", "AMERICAS", "ASIA_PACIFIC"]
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 DOMAIN_PATTERN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 HEALTH_TTL_SECONDS = 120

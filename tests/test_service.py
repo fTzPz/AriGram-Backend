@@ -198,6 +198,41 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.get(endpoint, params={"pool": "MOBILE"}).json(), {"servers": []})
         self.assertEqual(self.client.get("/v1/control/vpn").json()["servers"][1]["state"], "UNKNOWN")
 
+    def test_vpn_catalog_filters_american_and_asia_pacific_nodes(self):
+        manifest = self.db_path.with_name("vpn-nodes.json")
+        regions = (
+            ("test-us", "AMERICAS", "US", "U" * 43),
+            ("test-sg", "ASIA_PACIFIC", "SG", "S" * 43),
+        )
+        manifest.write_text(json.dumps([
+            {
+                "id": node_id,
+                "pool": pool,
+                "country": country,
+                "host": f"{node_id}.example.invalid",
+                "port": 51820,
+                "tier": "FREE",
+                "token_digest": digest(token),
+            }
+            for node_id, pool, country, token in regions
+        ]))
+        with patch.dict(os.environ, self.env | {"ARIGRAM_VPN_CATALOG": str(manifest)}, clear=True):
+            client = TestClient(create_app(), base_url="https://arigram.example")
+        self.addCleanup(client.close)
+        report = {"observed_at": int(time.time()), "ready": True, "load_percent": 12}
+        for node_id, _, _, token in regions:
+            response = client.post(f"/v1/vpn/health/{node_id}", json=report,
+                                   headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(response.status_code, 200)
+        for node_id, pool, country, _ in regions:
+            with self.subTest(pool=pool):
+                response = client.get("/v1/vpn/catalog", params={"pool": pool})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [(node["id"], node["pool"], node["country"]) for node in response.json()["servers"]],
+                    [(node_id, pool, country)],
+                )
+
     def test_claim_validation_and_replay(self):
         response = self.client.post("/v1/login/challenge")
         nonce = response.json()["nonce"]

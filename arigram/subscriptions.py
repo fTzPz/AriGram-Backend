@@ -4,6 +4,7 @@ import sqlite3
 from arigram.store import Store
 
 DAY = 86400
+PREMIUM_TERM_DAYS = 30
 
 
 class OrderMismatch(ValueError):
@@ -26,11 +27,15 @@ def status(store: Store, user_id: int, founder_id: int | None, now: int) -> dict
                FROM payments p JOIN orders o ON p.payload = o.payload
                WHERE o.telegram_id = ? AND p.refunded_at IS NULL
                UNION ALL
+               SELECT paid_at AS occurred_at, duration_days
+               FROM rub_orders
+               WHERE telegram_id = ? AND status = 'succeeded' AND refunded_kopecks < price_kopecks
+               UNION ALL
                SELECT r.occurred_at, promo.duration_days
                FROM redemptions r JOIN promotions promo ON r.promotion_digest = promo.digest
                WHERE r.telegram_id = ?
                ORDER BY occurred_at, duration_days""",
-            (user_id, user_id),
+            (user_id, user_id, user_id),
         )
         expiry = 0
         for grant in grants:
@@ -49,8 +54,8 @@ def create_order(store: Store, user_id: int, price: int, now: int) -> str:
     with store.transaction(write=True) as db:
         db.execute(
             """INSERT INTO orders (payload, telegram_id, price_xtr, duration_days, expires_at)
-               VALUES (?, ?, ?, 30, ?)""",
-            (payload, user_id, price, now + 1800),
+               VALUES (?, ?, ?, ?, ?)""",
+            (payload, user_id, price, PREMIUM_TERM_DAYS, now + 1800),
         )
     return payload
 
