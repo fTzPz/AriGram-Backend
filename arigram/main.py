@@ -7,8 +7,6 @@ from typing import Annotated, Literal
 import jwt
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -76,13 +74,6 @@ def create_app() -> FastAPI:
     ) if test_token else None
 
     app = FastAPI(title="AriGram", docs_url=None, redoc_url=None, openapi_url=None)
-
-    @app.exception_handler(RequestValidationError)
-    async def validation_errors(request: Request, exc: RequestValidationError):
-        if request.url.path == "/v1/guard/message":
-            # Never include the submitted message in validation error responses.
-            return JSONResponse({"detail": "Provide 1 to 4000 characters"}, status_code=422)
-        return await request_validation_exception_handler(request, exc)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -185,8 +176,18 @@ def create_app() -> FastAPI:
         return status(store, row["telegram_id"], founder_id, int(time.time()))
 
     @app.post("/v1/guard/message")
-    def guard_message(body: GuardMessage, request: Request):
+    async def guard_message(request: Request):
         session(request)
+        # Bound the body before parsing, and do not echo user-supplied content.
+        payload = bytearray()
+        async for chunk in request.stream():
+            if len(payload) + len(chunk) > 65536:
+                raise HTTPException(413, "Request too large")
+            payload.extend(chunk)
+        try:
+            body = GuardMessage.model_validate_json(payload)
+        except ValidationError:
+            raise HTTPException(422, "Provide 1 to 4000 characters") from None
         return guard.inspect_message(body.text)
 
     @app.get("/v1/vpn/catalog")
