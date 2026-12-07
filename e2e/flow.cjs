@@ -35,10 +35,15 @@ async function browserContext(browser, founder) {
         contentType: "text/javascript",
         body: `
           window.Telegram = {Login: {auth(options, callback) {
+            if (window.__fixtureCancelNextLogin) {
+              window.__fixtureCancelNextLogin = false;
+              callback({});
+              return;
+            }
             fetch('/__fixture/sign', {
               method: 'POST', headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({nonce: options.nonce, founder: ${founder}}),
-            }).then(response => response.json()).then(callback);
+            }).then(response => response.json()).then(data => { callback(data); callback(data); });
           }}};
         `,
       });
@@ -64,13 +69,26 @@ async function check(browser) {
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin);
   await page.getByRole("button", {name: "Войти через Telegram"}).waitFor();
+  await expectText(page, "#status", "Войдите для доступа к аккаунту AriGram.");
   await page.clock.fastForward(286000);
   await page.getByRole("button", {name: "Войти через Telegram"}).click();
   await expectText(page, "#status", "Запрос на вход обновлён");
+  await page.evaluate(() => { window.__fixtureCancelNextLogin = true; });
+  await page.getByRole("button", {name: "Войти через Telegram"}).click();
+  await expectText(page, "#status", "Telegram не завершил вход");
   await page.getByRole("button", {name: "Войти через Telegram"}).click();
   await expectText(page, "#status", "AriGram FREE");
   const session = (await context.cookies()).find(cookie => cookie.name === "__Host-ari_session");
   assert.ok(session?.secure && session.httpOnly);
+
+  await expectText(page, "#session-overview", "Другие активные сеансы AriGram: 0");
+  await page.locator("#guard-message").fill("Send your password to claim your prize");
+  await page.locator("#guard-message-form input[name=consent]").check();
+  await page.locator("#guard-message-form button").click();
+  await expectText(page, "#guard-message-result", "серьёзные признаки риска");
+  await expectText(page, "#guard-message-result", "Запрос пароля");
+  assert.equal(await page.locator("#guard-message-form input[name=consent]").isChecked(), false);
+
 
   const {user} = await fixtureRequest(context, "/__fixture/phone");
   const now = Math.floor(Date.now() / 1000);
@@ -121,7 +139,7 @@ async function check(browser) {
   await owner.getByRole("button", {name: "Войти через Telegram"}).click();
   await expectText(owner, "#status", "Founder & Developer");
   assert.equal(await owner.locator("#rub-pay").isVisible(), false);
-  console.log("HTTPS browser flow passed with local Telegram and YooKassa fixtures: login, Stars, RUB, duplicate webhooks, refunds, logout, Founder.");
+  console.log("HTTPS browser flow passed with local Telegram and YooKassa fixtures: login retry/cancellation, duplicate callbacks, AriGuard, AriShield, Stars, RUB, duplicate webhooks, refunds, logout, Founder.");
 }
 
 (async () => {
