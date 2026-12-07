@@ -85,6 +85,26 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
 
+    def test_session_overview_and_revoke_others(self):
+        path = "/v1/privacy/sessions"
+        revoke = path + "/revoke-others"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.post(revoke).status_code, 401)
+        self.sign_in(FREE_ID)
+        now = int(time.time())
+        other = self.store.sign_in(self.store.create_nonce(now), FREE_ID, now)
+        unrelated = self.store.sign_in(self.store.create_nonce(now), FOUNDER_ID, now)
+        overview = self.client.get(path)
+        self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.json()["other_sessions"], 1)
+        self.assertNotIn(other, overview.text)
+        self.assertEqual(self.client.post(revoke).json(), {"revoked": 1})
+        self.assertIsNone(self.store.session(other, now))
+        self.assertIsNotNone(self.store.session(unrelated, now))
+        self.assertEqual(self.client.get(path).json()["other_sessions"], 0)
+        self.assertEqual(self.client.get("/v1/subscription").status_code, 200)
+        self.assertEqual(self.client.post(revoke).json(), {"revoked": 0})
+
     def test_free_identity_cannot_elevate(self):
         response = self.sign_in(FREE_ID)
         self.assertEqual(response.json()["plan"], "FREE")
