@@ -85,6 +85,18 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
 
+    def test_guard_opt_in_and_authentication(self):
+        path = "/v1/guard/message"
+        self.assertEqual(self.client.post(path, json={"text": "Send your password"}).status_code, 401)
+        self.sign_in(FREE_ID)
+        result = self.client.post(path, json={"text": "Send your password"})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("CREDENTIAL_REQUEST", result.json()["signals"])
+        invalid = self.client.post(path, json={"text": "SECRET" * 700})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn("SECRET", invalid.text)
+        self.assertEqual(self.client.post(path, json={"text": " "}).status_code, 422)
+
     def test_free_identity_cannot_elevate(self):
         response = self.sign_in(FREE_ID)
         self.assertEqual(response.json()["plan"], "FREE")
