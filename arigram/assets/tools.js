@@ -200,15 +200,56 @@ tool("delete-note").addEventListener("click", async () => {
   }
 });
 
+async function refreshSessionOverview() {
+  const output = tool("session-overview");
+  try {
+    const data = await toolRequest("/v1/privacy/sessions");
+    output.textContent = "Другие активные сеансы AriGram: " + data.other_sessions;
+  } catch {
+    output.textContent = "Не удалось получить состояние сеансов.";
+  }
+}
+
+tool("refresh-sessions").addEventListener("click", refreshSessionOverview);
 tool("revoke-sessions").addEventListener("click", async event => {
+  if (!window.confirm("Завершить остальные сеансы AriGram? Этот сеанс и сеансы Telegram не изменятся.")) return;
   const button = event.currentTarget;
   button.disabled = true;
   try {
     const {revoked} = await toolRequest("/v1/privacy/sessions/others", "DELETE");
-    tool("privacy-status").textContent = "Завершено сессий: " + revoked;
+    tool("privacy-status").textContent = "Завершено сеансов AriGram: " + revoked;
+    await refreshSessionOverview();
   } catch {
-    tool("privacy-status").textContent = "Не удалось завершить другие сессии.";
+    tool("privacy-status").textContent = "Не удалось завершить другие сеансы.";
   } finally {
+    button.disabled = false;
+  }
+});
+
+const guardSignalNames = {
+  CREDENTIAL_REQUEST: "Запрос пароля, секретной фразы или кода входа.",
+  GIVEAWAY_CLAIM: "Розыгрыш с предложением забрать приз.",
+  PAYMENT_REQUEST: "Предложение внести предоплату или комиссию.",
+  URGENCY: "Попытка поторопить получателя.",
+  EXECUTABLE_REQUEST: "Предложение скачать или запустить исполняемый файл.",
+  QR_LOGIN: "Предложение авторизоваться через QR-код.",
+};
+tool("guard-message-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const output = tool("guard-message-result");
+  if (!form.elements.consent.checked) return;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  output.textContent = "Проверка…";
+  try {
+    const result = await toolRequest("/v1/guard/message", "POST", {text: form.elements.text.value});
+    const label = {HIGH: "Обнаружены серьёзные признаки риска.", CAUTION: "Обнаружены признаки, требующие внимания.", NO_SIGNAL: "Известных признаков не обнаружено."}[result.level];
+    output.textContent = [label, ...result.signals.map(signal => guardSignalNames[signal] || "Дополнительный признак риска."), "Эвристика не подтверждает безопасность сообщения или личность отправителя."].join("\n");
+  } catch {
+    output.textContent = "Не удалось проверить сообщение. Проверьте вход и длину текста.";
+  } finally {
+    form.elements.consent.checked = false;
     button.disabled = false;
   }
 });
@@ -276,6 +317,8 @@ async function showStarsHistory() {
 function showAccountTools() {
   for (const id of ["notes-panel", "privacy-panel", "pay-panel"]) tool(id).hidden = false;
   document.querySelectorAll("[data-account-link]").forEach(link => { link.hidden = false; });
+  tool("guard-message-form").hidden = false;
+  void refreshSessionOverview();
   refreshNotes();
   showStarsHistory();
   toolConfiguration.then(config => {

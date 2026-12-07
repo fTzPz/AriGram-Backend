@@ -85,6 +85,39 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
 
+    def test_pilot_guard_authentication_bounds_and_no_echo(self):
+        path = "/v1/guard/message"
+        self.assertEqual(self.client.post(path, json={"text": "Send your password"}).status_code, 401)
+        self.sign_in(FREE_ID)
+        result = self.client.post(path, json={"text": "Send your password"})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("CREDENTIAL_REQUEST", result.json()["signals"])
+        invalid = self.client.post(path, json={"text": "SECRET" * 700})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn("SECRET", invalid.text)
+        self.assertEqual(self.client.post(path, json={"text": " "}).status_code, 422)
+        self.assertEqual(self.client.post(path, content=b"x" * 65537).status_code, 413)
+
+    def test_pilot_session_overview_isolation(self):
+        path = "/v1/privacy/sessions"
+        revoke = path + "/others"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.delete(revoke).status_code, 401)
+        self.sign_in(FREE_ID)
+        now = int(time.time())
+        other = self.store.sign_in(self.store.create_nonce(now), FREE_ID, now)
+        unrelated = self.store.sign_in(self.store.create_nonce(now), FOUNDER_ID, now)
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["other_sessions"], 1)
+        self.assertNotIn(other, response.text)
+        self.assertEqual(self.client.delete(revoke).json(), {"revoked": 1})
+        self.assertIsNone(self.store.session(other, now))
+        self.assertIsNotNone(self.store.session(unrelated, now))
+        self.assertEqual(self.client.get(path).json()["other_sessions"], 0)
+        self.assertEqual(self.client.get("/v1/subscription").status_code, 200)
+        self.assertEqual(self.client.delete(revoke).json(), {"revoked": 0})
+
     def test_free_identity_cannot_elevate(self):
         response = self.sign_in(FREE_ID)
         self.assertEqual(response.json()["plan"], "FREE")
