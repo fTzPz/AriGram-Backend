@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from arigram import ari_ai, control, notes, promotions, releases, rub_payments, support
+from arigram import ari_ai, control, guard, notes, promotions, releases, rub_payments, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.identity import REQUIRED_CLAIMS, LoginChallengeError, TelegramIdentity, telegram_id
@@ -32,6 +32,10 @@ def login_failure(status_code: int, detail: str, reason: str, diagnostic: str | 
 
 class Login(BaseModel):
     id_token: Annotated[str, StringConstraints(min_length=16, max_length=8192)]
+
+
+class GuardMessage(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
 class MFA(BaseModel):
@@ -277,6 +281,21 @@ def create_app() -> FastAPI:
             return {"text": ari_ai.generate(ai_key, ai_model, prompt)}
         except ari_ai.Unavailable:
             raise HTTPException(503, "AriAI is temporarily unavailable") from None
+
+    @app.post("/v1/guard/message")
+    async def guard_message(request: Request):
+        session(request)
+        # Bound the body before parsing, and do not echo user-supplied content.
+        payload = bytearray()
+        async for chunk in request.stream():
+            if len(payload) + len(chunk) > 65536:
+                raise HTTPException(413, "Request too large")
+            payload.extend(chunk)
+        try:
+            body = GuardMessage.model_validate_json(payload)
+        except ValidationError:
+            raise HTTPException(422, "Provide 1 to 4000 characters") from None
+        return guard.inspect_message(body.text)
 
     @app.get("/v1/vpn/catalog")
     def vpn_catalog(request: Request, pool: Pool | None = None):
