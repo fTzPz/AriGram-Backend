@@ -68,3 +68,34 @@ class Store:
     def sign_out(self, key: str):
         with self.transaction(write=True) as db:
             db.execute("DELETE FROM sessions WHERE digest = ?", (digest(key),))
+
+
+    def session_summary(self, key: str, now: int) -> dict | None:
+        current = digest(key)
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT telegram_id, expires_at, elevated_until FROM sessions WHERE digest = ? AND expires_at > ?",
+                (current, now),
+            ).fetchone()
+            if row is None:
+                return None
+            others = db.execute(
+                "SELECT COUNT(*) FROM sessions WHERE telegram_id = ? AND digest != ? AND expires_at > ?",
+                (row["telegram_id"], current, now),
+            ).fetchone()[0]
+            return {"other_sessions": others, "current_expires_at": row["expires_at"],
+                    "control_elevated": row["elevated_until"] > now}
+
+    def revoke_other_sessions(self, key: str, now: int) -> int | None:
+        current = digest(key)
+        with self.transaction(write=True) as db:
+            row = db.execute(
+                "SELECT telegram_id FROM sessions WHERE digest = ? AND expires_at > ?",
+                (current, now),
+            ).fetchone()
+            if row is None:
+                return None
+            return db.execute(
+                "DELETE FROM sessions WHERE telegram_id = ? AND digest != ?",
+                (row["telegram_id"], current),
+            ).rowcount
