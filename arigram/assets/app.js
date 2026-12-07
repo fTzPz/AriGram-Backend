@@ -151,6 +151,7 @@ rubPay.addEventListener("click", async () => {
 
 let loginGeneration = 0;
 let loginChallenge = null;
+let loginByRedirect = false;
 
 async function loadTelegramLogin() {
   if (typeof window.Telegram?.Login?.auth === "function") return true;
@@ -180,15 +181,12 @@ async function loadTelegramLogin() {
 async function prepareLogin(message = "Войдите для доступа к аккаунту AriGram.") {
   const generation = ++loginGeneration;
   loginChallenge = null;
+  loginByRedirect = false;
   login.hidden = false;
   login.disabled = true;
   login.textContent = "Войти через Telegram";
   statusText.textContent = "Подготовка входа…";
   try {
-    if (!await loadTelegramLogin()) {
-      statusText.textContent = "Не удалось загрузить Telegram Login. Проверьте соединение и повторите.";
-      return;
-    }
     const requestedAt = Date.now();
     const response = await api("/v1/login/challenge", {});
     if (!response.ok) {
@@ -196,6 +194,16 @@ async function prepareLogin(message = "Войдите для доступа к �
       return;
     }
     const challenge = await response.json();
+    if (generation !== loginGeneration) return;
+    if (challenge.mode === "redirect") {
+      loginByRedirect = true;
+      statusText.textContent = message;
+      return;
+    }
+    if (!await loadTelegramLogin()) {
+      statusText.textContent = "Не удалось загрузить Telegram Login. Проверьте соединение и повторите.";
+      return;
+    }
     if (!Number.isSafeInteger(Number(challenge.client_id)) || Number(challenge.client_id) <= 0 ||
         typeof challenge.nonce !== "string" || !challenge.nonce ||
         !Number.isFinite(challenge.expires_in) || challenge.expires_in <= 15) {
@@ -212,7 +220,26 @@ async function prepareLogin(message = "Войдите для доступа к �
   }
 }
 
+async function startTelegramRedirect() {
+  login.disabled = true;
+  try {
+    const response = await api("/v1/login/oidc/start", {});
+    if (!response.ok) throw new Error();
+    const {authorization_url: authorizationUrl} = await response.json();
+    const url = new URL(authorizationUrl);
+    if (url.origin !== "https://oauth.telegram.org" || url.pathname !== "/auth") throw new Error();
+    location.assign(url);
+  } catch {
+    statusText.textContent = "Не удалось начать вход через Telegram. Повторите попытку.";
+    login.disabled = false;
+  }
+}
+
 login.onclick = () => {
+  if (loginByRedirect) {
+    void startTelegramRedirect();
+    return;
+  }
   const challenge = loginChallenge;
   if (!challenge || Date.now() >= challenge.refreshAfter) {
     void prepareLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
@@ -466,8 +493,21 @@ async function loadVpnNodes() {
 document.querySelector("#refresh-vpn").onclick = loadVpnNodes;
 
 (async () => {
+  const url = new URL(location.href);
+  const result = url.searchParams.get("login");
+  if (result !== null) {
+    url.searchParams.delete("login");
+    history.replaceState(null, "", url);
+  }
   const response = await api("/v1/subscription");
   if (response.ok) showAccount(await response.json());
-  else if (response.status === 401) await prepareLogin();
-  else throw new Error();
+  else if (response.status === 401) {
+    const messages = new Map([
+      ["challenge", "Запрос на вход истёк или открыт в другом браузере. Начните вход снова."],
+      ["cancelled", "Вход через Telegram отменён."],
+      ["provider", "Telegram не завершил вход. Повторите попытку."],
+      ["verify", "Сервер не смог подтвердить ответ Telegram. Повторите вход или обратитесь в поддержку."],
+    ]);
+    await prepareLogin(messages.get(result));
+  } else throw new Error();
 })().catch(() => { statusText.textContent = "Сервис сейчас недоступен."; });

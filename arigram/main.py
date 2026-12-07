@@ -7,19 +7,23 @@ from typing import Annotated, Literal
 
 import jwt
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from arigram import ari_ai, control, guard, notes, promotions, releases, rub_payments, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
-from arigram.identity import REQUIRED_CLAIMS, LoginChallengeError, TelegramIdentity, telegram_id
+from arigram.identity import (
+    OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
+    TelegramCodeFlow, TelegramIdentity, telegram_id,
+)
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, status
 
 SESSION = "__Host-ari_session"
 CHALLENGE = "__Host-ari_challenge"
+OIDC_BROWSER = "__Host-ari_oidc"
 COOKIE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 ASSETS = Path(__file__).with_name("assets")
 LOGIN_LOG = logging.getLogger("uvicorn.error.arigram.login")
@@ -79,6 +83,12 @@ def create_app() -> FastAPI:
     founder_id = telegram_id(int(founder_setting)) if founder_setting else None
     client_id = os.getenv("ARIGRAM_TELEGRAM_CLIENT_ID")
     identity = TelegramIdentity(client_id) if client_id else None
+    oidc_secret = os.getenv("ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET")
+    oidc = None
+    if oidc_secret:
+        if identity is None:
+            raise ValueError("Telegram OIDC requires a client ID")
+        oidc = TelegramCodeFlow(identity.client_id, oidc_secret, os.getenv("ARIGRAM_PUBLIC_ORIGIN", ""))
     catalog = Catalog(os.getenv("ARIGRAM_VPN_CATALOG"))
     totp = os.getenv("ARIGRAM_CONTROL_TOTP_SECRET")
     if totp and not re.fullmatch(r"[A-Z2-7]{32}", totp):
@@ -145,8 +155,8 @@ def create_app() -> FastAPI:
             raise HTTPException(403, "MFA required")
         return row
 
-    def set_cookie(response: Response, name: str, value: str, age: int):
-        response.set_cookie(name, value, max_age=age, secure=True, httponly=True, samesite="strict")
+    def set_cookie(response: Response, name: str, value: str, age: int, *, same_site: Literal["strict", "lax"] = "strict"):
+        response.set_cookie(name, value, max_age=age, secure=True, httponly=True, samesite=same_site)
 
     @app.get("/")
     def index():
@@ -180,6 +190,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/login/challenge")
     def challenge(response: Response):
+        if oidc is not None:
+            return {"mode": "redirect"}
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = store.create_nonce(int(time.time()))
@@ -188,6 +200,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/login/telegram")
     def login(payload: Login, request: Request, response: Response):
+        if oidc is not None:
+            raise HTTPException(410, "Restart Telegram sign-in")
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = request.cookies.get(CHALLENGE, "")
@@ -215,6 +229,57 @@ def create_app() -> FastAPI:
         response.delete_cookie(CHALLENGE, secure=True, httponly=True, samesite="strict")
         LOGIN_LOG.info("Telegram sign-in confirmed")
         return status(store, user_id, founder_id, now)
+
+    @app.post("/v1/login/oidc/start")
+    def start_oidc(request: Request, response: Response):
+        if oidc is None:
+            raise HTTPException(404)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(415)
+        previous = request.cookies.get(SESSION, "")
+        state, browser_key, nonce, verifier = store.create_oidc_challenge(
+            previous if COOKIE_PATTERN.fullmatch(previous) else None, int(time.time()),
+        )
+        set_cookie(response, OIDC_BROWSER, browser_key, LOGIN_CHALLENGE_TTL, same_site="lax")
+        return {"authorization_url": oidc.authorization_url(state, nonce, verifier)}
+
+    def finish_oidc(result: str | None = None, *, clear_challenge: bool = True):
+        response = RedirectResponse("/" if result is None else f"/?login={result}", status_code=303)
+        if clear_challenge:
+            response.delete_cookie(OIDC_BROWSER, secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.get(OIDC_CALLBACK)
+    def complete_oidc(request: Request):
+        if oidc is None or identity is None:
+            raise HTTPException(404)
+        states = request.query_params.getlist("state")
+        browser_key = request.cookies.get(OIDC_BROWSER, "")
+        if len(states) != 1 or not COOKIE_PATTERN.fullmatch(states[0]) or not COOKIE_PATTERN.fullmatch(browser_key):
+            return finish_oidc("challenge", clear_challenge=False)
+        oidc_challenge = store.consume_oidc_challenge(states[0], browser_key, int(time.time()))
+        if oidc_challenge is None:
+            return finish_oidc("challenge", clear_challenge=False)
+        errors = request.query_params.getlist("error")
+        codes = request.query_params.getlist("code")
+        if errors == ["access_denied"] and not codes:
+            return finish_oidc("cancelled")
+        if errors or len(codes) != 1 or not re.fullmatch(r"[!-~]{1,2048}", codes[0]):
+            return finish_oidc("provider")
+        try:
+            id_token = oidc.exchange(codes[0], oidc_challenge["verifier"])
+            user_id = identity.verify(id_token, oidc_challenge["nonce"])
+        except (CodeExchangeError, jwt.PyJWKClientConnectionError) as error:
+            LOGIN_LOG.warning("Telegram redirect sign-in could not reach provider: %s", type(error).__name__)
+            return finish_oidc("provider")
+        except (jwt.PyJWTError, ValueError, TypeError) as error:
+            LOGIN_LOG.warning("Telegram redirect sign-in could not verify token: %s", type(error).__name__)
+            return finish_oidc("verify")
+        token = store.open_session(user_id, int(time.time()), oidc_challenge["previous_session_digest"])
+        response = finish_oidc()
+        set_cookie(response, SESSION, token, 86400)
+        LOGIN_LOG.info("Telegram redirect sign-in confirmed")
+        return response
 
     @app.post("/v1/logout")
     def logout(request: Request, response: Response):
