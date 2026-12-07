@@ -46,7 +46,8 @@ class Providers:
     def sign(self, user_id, nonce):
         now = int(time.time())
         return jwt.encode({
-            "iss": ISSUER, "aud": CLIENT_ID, "sub": str(user_id), "id": user_id,
+            "iss": ISSUER, "aud": CLIENT_ID, "sub": f"fixture-subject-{user_id}",
+            "id": user_id if user_id == FOUNDER else str(user_id),
             "iat": now, "exp": now + 300, "nonce": nonce,
         }, self.signer, algorithm="RS256", headers={"kid": "local-pilot"})
 

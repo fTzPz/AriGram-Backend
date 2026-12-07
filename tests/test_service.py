@@ -245,14 +245,19 @@ class ServiceTests(unittest.TestCase):
             self.signed(nonce, iat=now + 600),
             self.signed("another-nonce"),
             self.signed(nonce, user_id=True),
+            self.signed(nonce, user_id="0" + str(FOUNDER_ID)),
+            self.signed(nonce, user_id=str(1 << 52)),
+            self.signed(nonce, user_id="@founder"),
             jwt.encode({"id": FOUNDER_ID}, "a" * 32, algorithm="HS256"),
             jwt.encode({"id": FOUNDER_ID}, None, algorithm="none"),
         )
         for token in invalid:
             with self.subTest(token_length=len(token)):
                 self.assertEqual(self.exchange(token).status_code, 401)
-        good = self.signed(nonce)
-        self.assertEqual(self.exchange(good).status_code, 200)
+        good = self.signed(nonce, user_id=str(FOUNDER_ID))
+        verified = self.exchange(good)
+        self.assertEqual(verified.status_code, 200)
+        self.assertEqual(verified.json()["role"], "FOUNDER")
         self.assertEqual(self.exchange(good).headers["x-arigram-login-result"], "challenge-cookie")
         self.client.cookies.set("__Host-ari_challenge", nonce)
         replay = self.exchange(good)

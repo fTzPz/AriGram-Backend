@@ -14,9 +14,13 @@ class LoginChallengeError(ValueError):
     pass
 
 
-def telegram_id(value: int) -> int:
+class InvalidTelegramID(ValueError):
+    pass
+
+
+def telegram_id(value: object) -> int:
     if type(value) is not int or not 1 <= value <= TELEGRAM_ID_MAX:
-        raise ValueError("Invalid Telegram ID")
+        raise InvalidTelegramID("Invalid Telegram ID")
     return value
 
 
@@ -40,4 +44,7 @@ class TelegramIdentity:
         )
         if claims["nonce"] != nonce or claims["iat"] < int(time.time()) - 300:
             raise LoginChallengeError("Invalid or stale challenge")
-        return telegram_id(claims["id"])
+        user_id = claims["id"]
+        if isinstance(user_id, str) and re.fullmatch(r"[1-9][0-9]{0,15}", user_id):
+            user_id = int(user_id)
+        return telegram_id(user_id)
