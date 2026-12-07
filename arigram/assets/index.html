@@ -15,6 +15,13 @@
     <button id="login" hidden>Войти через Telegram</button>
     <button id="logout" hidden>Выйти</button>
     <a id="export" href="/v1/privacy/export" hidden>Скачать мои данные AriGram</a>
+    <section id="shield" hidden>
+      <h2>AriShield — сеансы AriGram</h2>
+      <p>Управление сеансами кабинета AriGram. Сеансы самого Telegram не затрагиваются.</p>
+      <p id="shield-status" role="status"></p>
+      <button id="shield-refresh" type="button">Проверить сеансы</button>
+      <button id="shield-revoke" type="button">Завершить остальные сеансы AriGram</button>
+    </section>
     <form id="redeem" hidden>
       <label for="promo">Промокод AriGram</label>
       <input id="promo" name="promo" autocomplete="off" maxlength="32" required>

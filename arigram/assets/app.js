@@ -35,6 +35,8 @@ function showAccount(account) {
   mfa.hidden = account.role !== "FOUNDER";
   redeem.hidden = account.role === "FOUNDER";
   supportPanel.hidden = false;
+  document.querySelector("#shield").hidden = false;
+  void refreshShield();
   loadTickets().catch(() => { supportStatus.textContent = "История обращений недоступна."; });
   statusText.textContent = account.role === "FOUNDER"
     ? "Founder & Developer · Lifetime Premium · 0 · Бессрочно"
@@ -64,6 +66,34 @@ async function prepareLogin() {
     },
   );
 }
+
+async function refreshShield() {
+  const output = document.querySelector("#shield-status");
+  try {
+    const response = await api("/v1/privacy/sessions");
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    output.textContent = "Другие активные сеансы AriGram: " + data.other_sessions;
+  } catch {
+    output.textContent = "Состояние сеансов сейчас недоступно.";
+  }
+}
+
+document.querySelector("#shield-refresh").onclick = refreshShield;
+document.querySelector("#shield-revoke").onclick = async () => {
+  if (!window.confirm("Завершить все другие сеансы AriGram? Текущий сеанс останется активным.")) return;
+  const button = document.querySelector("#shield-revoke");
+  button.disabled = true;
+  try {
+    const response = await api("/v1/privacy/sessions/revoke-others", {});
+    if (!response.ok) throw new Error();
+    await refreshShield();
+  } catch {
+    document.querySelector("#shield-status").textContent = "Не удалось завершить сеансы.";
+  } finally {
+    button.disabled = false;
+  }
+};
 
 logout.addEventListener("click", async () => {
   await api("/v1/logout", {});
