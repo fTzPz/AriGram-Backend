@@ -92,7 +92,9 @@ class ServiceTests(unittest.TestCase):
         result = self.client.post(path, json={"text": "Send your password"})
         self.assertEqual(result.status_code, 200)
         self.assertIn("CREDENTIAL_REQUEST", result.json()["signals"])
-        self.assertEqual(self.client.post(path, json={"text": "a" * 4001}).status_code, 422)
+        invalid = self.client.post(path, json={"text": "SECRET" * 700})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn("SECRET", invalid.text)
         self.assertEqual(self.client.post(path, json={"text": " "}).status_code, 422)
 
     def test_free_identity_cannot_elevate(self):
