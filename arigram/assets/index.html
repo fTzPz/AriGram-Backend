@@ -27,6 +27,8 @@
     <section id="privacy-panel" hidden>
       <h2>AriPrivacy</h2>
       <a id="export" href="/v1/privacy/export">Скачать мои данные AriGram</a>
+      <p id="session-overview" role="status"></p>
+      <button id="refresh-sessions" type="button">Проверить активные сеансы AriGram</button>
       <button id="revoke-sessions" type="button">Завершить другие сессии AriGram</button>
       <p id="privacy-status" role="status"></p>
     </section>
@@ -75,6 +77,13 @@
         <button>Проверить адрес</button>
       </form>
       <p id="guard-result" class="multiline" role="status"></p>
+      <form id="guard-message-form" hidden>
+        <label for="guard-message">Подозрительное сообщение (до 4000 символов)</label>
+        <textarea id="guard-message" name="text" rows="4" maxlength="4000" required></textarea>
+        <label><input type="checkbox" name="consent" required> Я разрешаю отправить этот текст на сервер AriGram для разовой проверки. Удалите личные данные и секреты перед отправкой.</label>
+        <button>Проверить сообщение</button>
+      </form>
+      <p id="guard-message-result" class="multiline" role="status"></p>
     </section>
     <section id="moderation-panel">
       <h2>AriModeration</h2>
