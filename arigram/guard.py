@@ -1,0 +1,35 @@
+"""Opt-in, offline text heuristics. No network, persistence or identity judgments."""
+import re
+import unicodedata
+
+RULES = (
+    ("CREDENTIAL_REQUEST", r"(?:send|share|enter|provide|tell me|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови)\s+(?:me\s+|your\s+|нам\s+|мне\s+|свой\s+|ваш\s+)?(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|код\s+(?:из\s+смс|подтверждения|входа)|(?:login|verification|2fa|sms)\s+code|session token|токен\s+сессии)"),
+    ("GIVEAWAY", r"\b(?:mr\.?\s*beast|мистер\s*бист|nitro|telegram\s+premium|розыгрыш\w*|giveaway|приз\w*|reward|prize|выиграл\w*|you\s+won)\b"),
+    ("CLAIM_ACTION", r"\b(?:claim|redeem|забер\w*|получ\w*|активиру\w*|подтверд\w*)\b"),
+    ("PAYMENT_REQUEST", r"\b(?:pay\s+(?:a\s+)?(?:fee|tax|deposit)|upfront\s+(?:fee|payment)|оплат\w*\s+(?:комисси\w*|налог\w*|депозит\w*)|предоплат\w*)\b"),
+    ("URGENCY", r"\b(?:act\s+now|limited\s+time|last\s+chance|срочно|немедленно|последний\s+шанс|только\s+сегодня)\b"),
+    ("EXECUTABLE_REQUEST", r"\b(?:download|install|run|скача\w*|установ\w*|запусти\w*)\b.{0,80}(?:\.exe\b|\.apk\b|\.msi\b|\.scr\b|\.bat\b|\.ps1\b)"),
+    ("QR_LOGIN", r"(?:scan|сканиру\w*|отсканиру\w*).{0,35}\bqr\b.{0,45}(?:login|sign\s+in|вход\w*|авторизац\w*)"),
+)
+COMPILED = tuple((name, re.compile(pattern, re.IGNORECASE | re.DOTALL)) for name, pattern in RULES)
+MAX_TEXT = 4000
+
+
+def inspect_message(value: str) -> dict:
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_TEXT:
+        raise ValueError("Provide 1 to 4000 characters")
+    text = unicodedata.normalize("NFKC", value).casefold()
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    found = {name for name, pattern in COMPILED if pattern.search(text)}
+    signals = []
+    if "GIVEAWAY" in found and "CLAIM_ACTION" in found:
+        signals.append("GIVEAWAY_CLAIM")
+    for signal in ("CREDENTIAL_REQUEST", "PAYMENT_REQUEST", "URGENCY", "EXECUTABLE_REQUEST", "QR_LOGIN"):
+        if signal in found:
+            signals.append(signal)
+    strong = {"CREDENTIAL_REQUEST", "EXECUTABLE_REQUEST", "QR_LOGIN"}
+    level = "HIGH" if strong.intersection(signals) or len(signals) >= 3 else (
+        "CAUTION" if signals else "NO_SIGNAL"
+    )
+    return {"level": level, "signals": signals, "method": "LOCAL_HEURISTICS_V1",
+            "conclusive": False}
