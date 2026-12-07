@@ -6,6 +6,16 @@ CREATE TABLE IF NOT EXISTS login_challenges (
 );
 CREATE INDEX IF NOT EXISTS login_challenge_expiry ON login_challenges (expires_at);
 
+CREATE TABLE IF NOT EXISTS oidc_challenges (
+    state_digest TEXT PRIMARY KEY,
+    browser_digest TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    previous_session_digest TEXT,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oidc_challenge_expiry ON oidc_challenges (expires_at);
+
 CREATE TABLE IF NOT EXISTS users (
     telegram_id INTEGER PRIMARY KEY,
     created_at INTEGER NOT NULL

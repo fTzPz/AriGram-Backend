@@ -20,6 +20,11 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        login: [popup, oidc]
+    env:
+      ARIGRAM_E2E_LOGIN: ${{ matrix.login }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints, ValidationError
 
+from arigram.config import https_origin
 from arigram.store import Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch
 
@@ -80,20 +81,17 @@ class Event(BaseModel):
 
 class YooKassa:
     def __init__(self, shop_id: str, secret: str, webhook_token: str, price: int, origin: str):
-        parsed = urlsplit(origin)
         if (
             not re.fullmatch(r"[0-9]{1,20}", shop_id) or not re.fullmatch(r"[!-~]{12,256}", secret)
             or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", webhook_token)
-            or not 100 <= price <= 10_000_000 or parsed.scheme != "https"
-            or not re.fullmatch(r"[A-Za-z0-9.-]+", parsed.hostname or "")
-            or parsed.netloc.lower() != parsed.hostname or origin.rstrip("/") != f"https://{parsed.netloc}"
+            or not 100 <= price <= 10_000_000
         ):
-            raise ValueError("Invalid YooKassa test shop configuration or HTTPS origin")
+            raise ValueError("Invalid YooKassa test shop configuration")
         self.shop_id = shop_id
         self.secret = secret
         self.webhook_token = webhook_token.encode("ascii")
         self.price = price
-        self.origin = f"https://{parsed.hostname}"
+        self.origin = https_origin(origin)
 
     def verifies(self, token: str) -> bool:
         return compare_digest(self.webhook_token, token.encode())

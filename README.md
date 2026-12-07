@@ -14,6 +14,14 @@ uvicorn arigram.main:create_app --factory --host 127.0.0.1 --no-access-log
 
 `GET /health` проверяет доступность БД. Для браузерного входа нужен зарегистрированный origin с HTTPS и реальные данные Telegram Login. Cookie сессии имеют атрибуты `Secure`, `HttpOnly` и `SameSite=Strict`. Backend проверяет подпись через JWKS Telegram, issuer, audience, дату выпуска, срок действия и одноразовый nonce. Сервер берёт числовой ID из подписанного утверждения `id`. Настройки владельца хранятся вне Git.
 
+### Telegram OpenID Connect на Render
+
+1. В настройках Login Widget существующего бота в BotFather добавьте точный URL возврата `https://arigram-pilot.onrender.com/v1/login/oidc/callback`. Для другого стенда подставьте его HTTPS-origin. Для получения подписанного поля `id` используйте алгоритм Telegram RS256 (по умолчанию) или ES256 с областью `profile`.
+2. Задайте в Environment существующего сервиса `ARIGRAM_PUBLIC_ORIGIN=https://arigram-pilot.onrender.com`, `ARIGRAM_TELEGRAM_CLIENT_ID` и `ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET` из Login Widget этого же бота. Используйте Client Secret для входа, отличный от токена Bot API. Сохраните существующий `ARIGRAM_FOUNDER_TELEGRAM_ID`. При пустом OIDC Client Secret кабинет использует текущую интеграцию Telegram Login через всплывающее окно.
+3. Проверьте `/health`, отмену входа, затем вход в кабинете и возврат из Telegram. В обычном аккаунте проверьте Free или Premium. В подтверждённом аккаунте владельца ожидается Founder Lifetime. Для административных функций отдельно проверьте TOTP.
+
+Backend хранит краткоживущий запрос входа, проверяет его привязку к браузеру и обменивает одноразовый код с PKCE S256. Временная cookie возврата использует `SameSite=Lax`, чтобы отправляться при переходе из Telegram. Cookie подтверждённой сессии использует `SameSite=Strict`. Оставьте `--no-access-log` в запуске Uvicorn и исключите из журналов прокси строку запроса callback, поскольку Telegram передаёт в ней одноразовый код и state. При откате очистите `ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET` и проверьте вход через всплывающее окно.
+
 ### Сквозная проверка в Chromium
 
 Из папки Backend с установленными Python-зависимостями выполните:
@@ -22,6 +30,7 @@ uvicorn arigram.main:create_app --factory --host 127.0.0.1 --no-access-log
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 bash e2e/run.sh
+ARIGRAM_E2E_LOGIN=oidc bash e2e/run.sh
 ```
 
 Сценарий запускает локальный HTTPS-сервер с временной БД. Заглушки Telegram и ЮKassa проверяют вход, оплату Stars и в рублях, повторную доставку уведомлений, возвраты, выход и доступ Founder. Сценарий работает без аккаунтов и ключей платёжных систем.

@@ -1,8 +1,11 @@
 """Loopback-only provider fixtures for the browser test."""
 
+import base64
 import gzip
+import hashlib
 import json
 import os
+import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,12 +17,12 @@ import uvicorn
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import BaseModel
 
-from arigram.identity import ISSUER, JWKS_URL
+from arigram.identity import ISSUER, JWKS_URL, OIDC_CALLBACK
 from arigram.main import create_app
 
-HOST = "arigram.test"
-ORIGIN = f"https://{HOST}"
+ORIGIN = "https://127.0.0.1:18443"
 CLIENT_ID = "123456789"
+OIDC_SECRET = "local-e2e-oidc-secret"
 USER = 4242
 FOUNDER = 4243
 SHOP = "123456"
@@ -36,11 +39,16 @@ class LoginRequest(BaseModel):
     founder: bool = False
 
 
+class CodeRequest(LoginRequest):
+    challenge: str
+
+
 class Providers:
     def __init__(self):
         self.invoice = None
         self.payment = None
         self.refund = None
+        self.authorization_codes = {}
         self.signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.signer.public_key(), as_dict=True)
         self.jwk.update(kid="local-pilot", alg="RS256")
@@ -95,6 +103,19 @@ class Providers:
             self.invoice = json
         return httpx.Response(200, json={"ok": True}, request=httpx.Request("POST", url))
 
+    def post(self, url, **kwargs):
+        if url != f"{ISSUER}/token":
+            return self.bot_request(url, **kwargs)
+        assert kwargs["auth"] == (CLIENT_ID, OIDC_SECRET) and not kwargs["follow_redirects"]
+        data = kwargs["data"]
+        assert data["grant_type"] == "authorization_code"
+        assert data["redirect_uri"] == f"{ORIGIN}{OIDC_CALLBACK}"
+        authorization = self.authorization_codes.pop(data["code"])
+        verifier = hashlib.sha256(data["code_verifier"].encode()).digest()
+        assert base64.urlsafe_b64encode(verifier).decode().rstrip("=") == authorization.challenge
+        token = self.sign(FOUNDER if authorization.founder else USER, authorization.nonce)
+        return httpx.Response(200, json={"id_token": token}, request=httpx.Request("POST", url))
+
 
 def fixture(workdir: Path):
     os.environ.update({
@@ -111,12 +132,22 @@ def fixture(workdir: Path):
         "ARIGRAM_YOOKASSA_TEST_WEBHOOK_TOKEN": "L" * 43,
         "ARIGRAM_YOOKASSA_TEST_30_DAY_PRICE_KOPECKS": "14990",
     })
+    if os.getenv("ARIGRAM_E2E_LOGIN") == "oidc":
+        os.environ["ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET"] = OIDC_SECRET
+    else:
+        os.environ.pop("ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET", None)
     providers = Providers()
     app = create_app()
 
     @app.post("/__fixture/sign")
     def signed_token(request: LoginRequest):
         return {"id_token": providers.sign(FOUNDER if request.founder else USER, request.nonce)}
+
+    @app.post("/__fixture/code")
+    def authorization_code(request: CodeRequest):
+        code = secrets.token_urlsafe(32)
+        providers.authorization_codes[code] = request
+        return {"code": code}
 
     @app.get("/__fixture/phone")
     def phone_fixture():
@@ -150,7 +181,7 @@ if __name__ == "__main__":
     with (
         patch("arigram.identity.httpx.get", side_effect=providers.signing_keys),
         patch("arigram.rub_payments.httpx.request", side_effect=providers.rub_request),
-        patch("arigram.bot.httpx.post", side_effect=providers.bot_request),
+        patch("arigram.bot.httpx.post", side_effect=providers.post),
     ):
         uvicorn.run(
             app, host="127.0.0.1", port=18443, ssl_certfile=work / "test.crt",
