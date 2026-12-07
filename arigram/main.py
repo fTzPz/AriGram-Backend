@@ -255,15 +255,19 @@ def create_app() -> FastAPI:
         except notes.Conflict:
             raise HTTPException(409, "Note changed on another device") from None
 
+    @app.get("/v1/privacy/sessions")
+    def privacy_sessions(request: Request):
+        result = store.session_summary(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return result
+
     @app.delete("/v1/privacy/sessions/others")
     def revoke_other_sessions(request: Request):
-        current = session(request)
-        with store.transaction(write=True) as db:
-            deleted = db.execute(
-                "DELETE FROM sessions WHERE telegram_id = ? AND digest <> ?",
-                (current["telegram_id"], current["digest"]),
-            ).rowcount
-        return {"revoked": deleted}
+        result = store.revoke_other_sessions(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return {"revoked": result}
 
     @app.post("/v1/ai/assist")
     def assistant(prompt: ari_ai.AssistantInput, request: Request):
