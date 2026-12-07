@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from arigram import control, promotions, support
+from arigram import control, guard, promotions, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.identity import TelegramIdentity, telegram_id
@@ -25,6 +25,10 @@ ASSETS = Path(__file__).with_name("assets")
 
 class Login(BaseModel):
     id_token: Annotated[str, StringConstraints(min_length=16, max_length=8192)]
+
+
+class GuardMessage(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
 class MFA(BaseModel):
@@ -170,6 +174,11 @@ def create_app() -> FastAPI:
     def subscription(request: Request):
         row = session(request)
         return status(store, row["telegram_id"], founder_id, int(time.time()))
+
+    @app.post("/v1/guard/message")
+    def guard_message(body: GuardMessage, request: Request):
+        session(request)
+        return guard.inspect_message(body.text)
 
     @app.get("/v1/vpn/catalog")
     def vpn_catalog(request: Request, pool: Pool | None = None):
