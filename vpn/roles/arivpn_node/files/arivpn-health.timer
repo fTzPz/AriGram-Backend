@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule AriVPN WireGuard health reports
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=40s
+AccuracySec=1s
+RandomizedDelaySec=8s
+
+[Install]
+WantedBy=timers.target

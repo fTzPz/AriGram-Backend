@@ -1,0 +1,48 @@
+---
+- name: Ensure the health reporter's Python runtime is installed
+  ansible.builtin.apt:
+    name: python3
+    state: present
+
+- name: Create the health reporter directory
+  ansible.builtin.file:
+    path: /usr/local/lib/arivpn
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install the health reporter
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/report_health.py"
+    dest: /usr/local/lib/arivpn/report_health.py
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Store the reporting configuration
+  ansible.builtin.template:
+    src: ari0-health.env.j2
+    dest: /etc/wireguard/ari0-health.env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  diff: false
+
+- name: Install the systemd health units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: [arivpn-health.service, arivpn-health.timer]
+  register: arivpn_health_units
+
+- name: Enable the health reporting timer
+  ansible.builtin.systemd_service:
+    name: arivpn-health.timer
+    daemon_reload: "{{ arivpn_health_units.changed }}"
+    state: "{{ 'restarted' if arivpn_health_units.changed else 'started' }}"
+    enabled: true
