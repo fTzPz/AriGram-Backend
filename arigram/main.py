@@ -171,6 +171,20 @@ def create_app() -> FastAPI:
         row = session(request)
         return status(store, row["telegram_id"], founder_id, int(time.time()))
 
+    @app.get("/v1/privacy/sessions")
+    def privacy_sessions(request: Request):
+        result = store.session_summary(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return result
+
+    @app.post("/v1/privacy/sessions/revoke-others")
+    def revoke_other_sessions(request: Request):
+        result = store.revoke_other_sessions(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return {"revoked": result}
+
     @app.get("/v1/vpn/catalog")
     def vpn_catalog(request: Request, pool: Pool | None = None):
         now = int(time.time())
