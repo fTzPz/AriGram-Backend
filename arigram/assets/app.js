@@ -149,75 +149,116 @@ rubPay.addEventListener("click", async () => {
   }
 });
 
-async function prepareLogin() {
-  const requestedAt = Date.now();
-  login.disabled = true;
-  const response = await api("/v1/login/challenge", {});
-  if (!response.ok) {
-    statusText.textContent = "Вход через Telegram сейчас недоступен.";
-    return;
-  }
-  if (!window.Telegram?.Login) {
-    telegramScript ??= new Promise(resolve => {
+let loginGeneration = 0;
+let loginChallenge = null;
+
+async function loadTelegramLogin() {
+  if (typeof window.Telegram?.Login?.auth === "function") return true;
+  if (!telegramScript) {
+    telegramScript = new Promise(resolve => {
       const script = document.createElement("script");
       script.src = "https://oauth.telegram.org/js/telegram-login.js?6";
-      script.onload = resolve;
-      script.onerror = resolve;
+      let completed = false;
+      const finish = ok => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(timeout);
+        if (!ok) script.remove();
+        resolve(ok);
+      };
+      const timeout = setTimeout(() => finish(false), 12000);
+      script.onload = () => finish(typeof window.Telegram?.Login?.auth === "function");
+      script.onerror = () => finish(false);
       document.head.append(script);
     });
-    await telegramScript;
   }
-  if (!window.Telegram?.Login) {
-    statusText.textContent = "Вход через Telegram сейчас недоступен.";
+  const loaded = await telegramScript;
+  if (!loaded) telegramScript = null;
+  return loaded;
+}
+
+async function prepareLogin(message = "Войдите для доступа к аккаунту AriGram.") {
+  const generation = ++loginGeneration;
+  loginChallenge = null;
+  login.hidden = false;
+  login.disabled = true;
+  login.textContent = "Войти через Telegram";
+  statusText.textContent = "Подготовка входа…";
+  try {
+    if (!await loadTelegramLogin()) {
+      statusText.textContent = "Не удалось загрузить Telegram Login. Проверьте соединение и повторите.";
+      return;
+    }
+    const requestedAt = Date.now();
+    const response = await api("/v1/login/challenge", {});
+    if (!response.ok) {
+      statusText.textContent = "Не удалось подготовить вход. Код HTTP: " + response.status + ".";
+      return;
+    }
+    const challenge = await response.json();
+    if (!Number.isSafeInteger(Number(challenge.client_id)) || Number(challenge.client_id) <= 0 ||
+        typeof challenge.nonce !== "string" || !challenge.nonce ||
+        !Number.isFinite(challenge.expires_in) || challenge.expires_in <= 15) {
+      statusText.textContent = "Неверная конфигурация Telegram Login. Обратитесь в поддержку.";
+      return;
+    }
+    if (generation !== loginGeneration) return;
+    loginChallenge = {...challenge, refreshAfter: requestedAt + (challenge.expires_in - 15) * 1000};
+    statusText.textContent = message;
+  } catch {
+    statusText.textContent = "Не удалось связаться с AriGram. Проверьте соединение и повторите.";
+  } finally {
+    if (generation === loginGeneration) login.disabled = false;
+  }
+}
+
+login.onclick = () => {
+  const challenge = loginChallenge;
+  if (!challenge || Date.now() >= challenge.refreshAfter) {
+    void prepareLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
     return;
   }
-  const challenge = await response.json();
-  const refreshAfter = requestedAt + (challenge.expires_in - 15) * 1000;
-  login.hidden = false;
-  login.disabled = false;
-  statusText.textContent = "Войдите для доступа к аккаунту AriGram.";
-  login.onclick = () => {
-    if (Date.now() >= refreshAfter) {
-      retryLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
-      return;
-    }
+  loginChallenge = null;
+  const generation = ++loginGeneration;
+  login.textContent = "Начать вход заново";
+  statusText.textContent = "Подтвердите вход в Telegram и вернитесь в этот браузер.";
+  try {
     window.Telegram.Login.auth(
-      {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce},
-      finishTelegramLogin,
+      {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce, lang: "ru"},
+      async data => {
+        if (generation !== loginGeneration) return;
+        ++loginGeneration;
+        login.disabled = true;
+        if (!data?.id_token) {
+          await prepareLogin("Telegram не завершил вход. Разрешите всплывающее окно и повторите.");
+          return;
+        }
+        try {
+          const verified = await api("/v1/login/telegram", {id_token: data.id_token});
+          if (verified.ok) {
+            location.reload();
+            return;
+          }
+          const reason = verified.headers.get("X-AriGram-Login-Result");
+          const message = reason === "challenge-cookie"
+            ? "Браузер не передал данные проверки. Откройте кабинет в обычном браузере с разрешёнными cookies и повторите."
+            : reason?.startsWith("challenge-")
+              ? "Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз."
+              : reason === "provider-keys" || verified.status === 503
+                ? "Не удалось связаться с Telegram. Повторите позже."
+                : "Telegram вернул ответ, который сервер не смог подтвердить. Код LOGIN_VERIFY_" + verified.status + ".";
+          await prepareLogin(message);
+        } catch {
+          await prepareLogin("Связь с AriGram прервалась. Повторите вход.");
+        }
+      },
     );
-  };
-}
-
-async function retryLogin(message) {
-  try {
-    await prepareLogin();
-    if (!login.disabled) statusText.textContent = message;
   } catch {
-    statusText.textContent = "Не удалось обновить запрос. Перезагрузите страницу.";
-  }
-}
-
-async function finishTelegramLogin(data) {
-  if (!data?.id_token) return;
-  login.disabled = true;
-  try {
-    const verified = await api("/v1/login/telegram", {id_token: data.id_token});
-    if (verified.ok) {
-      location.reload();
-      return;
+    if (generation === loginGeneration) {
+      void prepareLogin("Не удалось открыть Telegram Login. Разрешите всплывающие окна и повторите.");
     }
-    const reason = verified.headers.get("X-AriGram-Login-Result");
-    if (reason?.startsWith("challenge-")) {
-      await retryLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
-    } else if (reason === "provider-keys") {
-      await retryLogin("Не удалось связаться с Telegram. Попробуйте через минуту.");
-    } else {
-      await retryLogin("Telegram вернул ответ, который сервер не смог подтвердить. Повторите вход.");
-    }
-  } catch {
-    await retryLogin("Связь с AriGram прервалась. Повторите вход.");
   }
-}
+};
 
 logout.addEventListener("click", async () => {
   await api("/v1/logout", {});
