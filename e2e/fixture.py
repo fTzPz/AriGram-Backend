@@ -1,5 +1,7 @@
 """Loopback-only provider fixtures for the browser test."""
 
+import gzip
+import json
 import os
 import time
 from datetime import datetime, timezone
@@ -12,7 +14,7 @@ import uvicorn
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import BaseModel
 
-from arigram.identity import ISSUER
+from arigram.identity import ISSUER, JWKS_URL
 from arigram.main import create_app
 
 HOST = "arigram.test"
@@ -42,6 +44,12 @@ class Providers:
         self.signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.signer.public_key(), as_dict=True)
         self.jwk.update(kid="local-pilot", alg="RS256")
+
+    def signing_keys(self, url, *, headers, timeout, follow_redirects):
+        assert url == JWKS_URL and timeout == 5 and not follow_redirects
+        content = gzip.compress(json.dumps({"keys": [self.jwk]}).encode("utf-8"))
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=content,
+                              request=httpx.Request("GET", url, headers=headers))
 
     def sign(self, user_id, nonce):
         now = int(time.time())
@@ -140,7 +148,7 @@ if __name__ == "__main__":
     work = Path(os.environ["ARIGRAM_E2E_WORK"])
     app, providers = fixture(work)
     with (
-        patch("jwt.PyJWKClient.fetch_data", return_value={"keys": [providers.jwk]}),
+        patch("arigram.identity.httpx.get", side_effect=providers.signing_keys),
         patch("arigram.rub_payments.httpx.request", side_effect=providers.rub_request),
         patch("arigram.bot.httpx.post", side_effect=providers.bot_request),
     ):

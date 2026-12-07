@@ -1,10 +1,13 @@
 import re
 import time
+from typing import Any
 
+import httpx
 import jwt
 from jwt import PyJWKClient
 
 ISSUER = "https://oauth.telegram.org"
+JWKS_URL = ISSUER + "/.well-known/jwks.json"
 TELEGRAM_ID_MAX = (1 << 52) - 1
 TOKEN_ALGORITHMS = ("RS256", "ES256", "EdDSA", "ES256K")
 REQUIRED_CLAIMS = ("iss", "aud", "sub", "id", "iat", "exp", "nonce")
@@ -24,12 +27,29 @@ def telegram_id(value: object) -> int:
     return value
 
 
+class TelegramSigningKeys(PyJWKClient):
+    def fetch_data(self) -> dict[str, Any]:
+        # httpx decodes the compressed HTTP response before JSON parsing.
+        try:
+            response = httpx.get(self.uri, headers=self.headers, timeout=self.timeout, follow_redirects=False)
+            response.raise_for_status()
+            key_set = response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise jwt.PyJWKClientConnectionError("Could not load Telegram signing keys") from error
+
+        if not isinstance(key_set, dict) or not isinstance(key_set.get("keys"), list):
+            raise jwt.PyJWKClientConnectionError("Telegram signing keys response is invalid")
+        # Keep PyJWT's refresh cooldown when using the alternate HTTP transport.
+        self._last_successful_fetch = time.monotonic()
+        return key_set
+
+
 class TelegramIdentity:
     def __init__(self, client_id: str):
         if not re.fullmatch(r"[1-9][0-9]{0,15}", client_id):
             raise ValueError("Invalid Telegram client ID")
         self.client_id = client_id
-        self.jwks = PyJWKClient(ISSUER + "/.well-known/jwks.json", timeout=5)
+        self.jwks = TelegramSigningKeys(JWKS_URL, timeout=5)
 
     def verify(self, token: str, nonce: str) -> int:
         key = self.jwks.get_signing_key_from_jwt(token)
