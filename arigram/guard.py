@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 RULES = (
-    ("CREDENTIAL_REQUEST", r"(?:send|share|enter|provide|tell me|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови)\s+(?:me\s+|your\s+|нам\s+|мне\s+|свой\s+|ваш\s+)?(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|код\s+(?:из\s+смс|подтверждения|входа)|(?:login|verification|2fa|sms)\s+code|session token|токен\s+сессии)"),
+    ("CREDENTIAL_REQUEST", r"(?:send|share|enter|provide|tell me|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови)\s+(?:me\s+|your\s+|нам\s+|мне\s+|свой\s+|ваш\s+){0,2}(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|код\s+(?:из\s+смс|подтверждения|входа)|(?:login|verification|2fa|sms)\s+code|session token|токен\s+сессии)"),
     ("GIVEAWAY", r"\b(?:mr\.?\s*beast|мистер\s*бист|nitro|telegram\s+premium|розыгрыш\w*|giveaway|приз\w*|reward|prize|выиграл\w*|you\s+won)\b"),
     ("CLAIM_ACTION", r"\b(?:claim|redeem|забер\w*|получ\w*|активиру\w*|подтверд\w*)\b"),
     ("PAYMENT_REQUEST", r"\b(?:pay\s+(?:a\s+)?(?:fee|tax|deposit)|upfront\s+(?:fee|payment)|оплат\w*\s+(?:комисси\w*|налог\w*|депозит\w*)|предоплат\w*)\b"),
@@ -31,5 +31,5 @@ def inspect_message(value: str) -> dict:
     level = "HIGH" if strong.intersection(signals) or len(signals) >= 3 else (
         "CAUTION" if signals else "NO_SIGNAL"
     )
-    return {"level": level, "signals": signals, "method": "LOCAL_HEURISTICS_V1",
+    return {"level": level, "signals": signals, "method": "RULE_HEURISTICS_V1",
             "conclusive": False}
