@@ -41,29 +41,99 @@ function showAccount(account) {
     : "AriGram " + account.plan;
 }
 
-async function prepareLogin() {
-  const response = await api("/v1/login/challenge", {});
-  if (!response.ok || !window.Telegram?.Login) {
-    statusText.textContent = "Вход через Telegram сейчас недоступен.";
+const LOGIN_CHALLENGE_MAX_AGE_MS = 240000;
+let loginChallenge = null;
+let loginAttempt = 0;
+
+function loginFailureMessage(status, detail) {
+  if (status === 503) return "Сервис подтверждения Telegram временно недоступен. Повторите позже. (503)";
+  if (status === 401 && detail === "Session or login challenge required") {
+    return "Браузер не передал данные проверки входа. Откройте кабинет в обычном браузере с разрешёнными cookies и повторите. (401)";
+  }
+  if (status === 401 && detail === "Login challenge expired or already used") {
+    return "Время подтверждения истекло или запрос уже использован. Начните вход заново. (401)";
+  }
+  if (status === 401) return "Сервер не смог проверить подтверждение Telegram. Повторите вход; если ошибка сохраняется, сообщите поддержке код LOGIN_VERIFY_401.";
+  return "Не удалось подтвердить вход. Код HTTP: " + status + ". Повторите попытку.";
+}
+
+async function prepareLogin(message = "Войдите, чтобы проверить подписку.") {
+  loginChallenge = null;
+  login.hidden = false;
+  login.disabled = true;
+  login.textContent = "Войти через Telegram";
+  statusText.textContent = "Подготовка входа…";
+  try {
+    if (!window.Telegram?.Login?.auth) {
+      statusText.textContent = "Не загрузился модуль Telegram Login. Обновите страницу и проверьте доступность oauth.telegram.org.";
+      return;
+    }
+    const response = await api("/v1/login/challenge", {});
+    if (!response.ok) {
+      statusText.textContent = "Не удалось подготовить вход. Код HTTP: " + response.status + ".";
+      return;
+    }
+    const challenge = await response.json();
+    if (!Number.isSafeInteger(Number(challenge.client_id)) || Number(challenge.client_id) <= 0 ||
+        typeof challenge.nonce !== "string" || !challenge.nonce) {
+      statusText.textContent = "Некорректная конфигурация Telegram Login. Обратитесь в поддержку.";
+      return;
+    }
+    loginChallenge = { ...challenge, preparedAt: Date.now() };
+    statusText.textContent = message;
+  } catch {
+    statusText.textContent = "Не удалось связаться с AriGram. Проверьте соединение и повторите.";
+  } finally {
+    login.disabled = false;
+  }
+}
+
+login.onclick = () => {
+  // A fresh challenge is prepared before the click so the popup opens within
+  // the user gesture. A stale/consumed challenge requires a second click.
+  const challenge = loginChallenge;
+  if (!challenge || Date.now() - challenge.preparedAt >= LOGIN_CHALLENGE_MAX_AGE_MS) {
+    loginAttempt += 1;
+    void prepareLogin("Новый запрос готов. Нажмите «Войти через Telegram».");
     return;
   }
-  const challenge = await response.json();
-  login.hidden = false;
-  statusText.textContent = "Войдите, чтобы проверить подписку.";
-  login.onclick = () => window.Telegram.Login.auth(
-    {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce},
-    async (data) => {
-      if (!data?.id_token) return;
-      const verified = await api("/v1/login/telegram", {id_token: data.id_token});
-      if (verified.ok) {
-        showAccount(await verified.json());
-      } else {
-        await prepareLogin();
-        statusText.textContent = "Вход не подтверждён. Повторите попытку.";
-      }
-    },
-  );
-}
+  loginChallenge = null;
+  const attempt = ++loginAttempt;
+  login.textContent = "Начать вход заново";
+  statusText.textContent = "Подтвердите вход в Telegram и вернитесь в этот браузер.";
+  try {
+    window.Telegram.Login.auth(
+      {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce, lang: "ru"},
+      async (data) => {
+        if (attempt !== loginAttempt) return;
+        // Accept at most one callback for this attempt.
+        loginAttempt += 1;
+        login.disabled = true;
+        if (!data?.id_token) {
+          await prepareLogin("Telegram не завершил вход. Повторите попытку и разрешите всплывающее окно.");
+          return;
+        }
+        try {
+          const verified = await api("/v1/login/telegram", {id_token: data.id_token});
+          if (verified.ok) {
+            showAccount(await verified.json());
+            return;
+          }
+          // Display only allowlisted diagnostic text, never raw token or provider errors.
+          const body = await verified.json().catch(() => ({}));
+          await prepareLogin(loginFailureMessage(verified.status, body?.detail));
+        } catch {
+          await prepareLogin("Не удалось получить подтверждение от сервера. Проверьте соединение и повторите.");
+        }
+      },
+    );
+  } catch {
+    if (attempt === loginAttempt) {
+      loginAttempt += 1;
+      void prepareLogin("Не удалось открыть окно Telegram. Разрешите всплывающие окна и повторите.");
+    }
+  }
+};
 
 logout.addEventListener("click", async () => {
   await api("/v1/logout", {});
