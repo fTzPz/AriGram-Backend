@@ -1,0 +1,52 @@
+{
+  "checked_on": "2026-12-08",
+  "timezone": "Europe/Moscow",
+  "source": "https://www.netcup.com/en/server/vps/vps-500-g12.5-iv-24m-eu#vps-500-g12.5-iv-1m-eu",
+  "source_html_sha256": "6294fd21390cbe5d2fbcfd3a26fc8aef44ba1a630760a28f8bd372e5c12459bb",
+  "method": "Read-only extraction of the public page variant, no cart or account actions.",
+  "variant": {
+    "id": 6263,
+    "title": "VPS 500 G12.5 iv 1M EU",
+    "secondary_slug": "vps-500-g12.5-iv-1m-eu",
+    "availableToOrder": true,
+    "billing_period": 1,
+    "minimum_contract_period": 1,
+    "netPrice": 7.48,
+    "price": 8.9,
+    "netSetup_costs": 0,
+    "setup_costs": 0,
+    "networkingConfiguration": [
+      {
+        "difference": 0.5,
+        "option": "ipv4_ipv6",
+        "price": 0.5
+      },
+      {
+        "difference": -0.5,
+        "option": "ipv6_only",
+        "price": 0
+      },
+      {
+        "difference": -0.5,
+        "option": "cloud_vlan_only",
+        "price": 0
+      }
+    ]
+  },
+  "interpreted_configuration": {
+    "vcores": 2,
+    "ram_GB": 4,
+    "storage_GB": 64,
+    "location": "No preference Europe",
+    "networking": "IPv4 + IPv6",
+    "monthly_price_ex_VAT_EUR": 7.98,
+    "monthly_price_at_displayed_19_percent_VAT_EUR": 9.5,
+    "traffic_flat_rate": true,
+    "rolling_window_hours": 24,
+    "threshold_TB": 2,
+    "throttled_Mbps": 200,
+    "automatic_unthrottling": true,
+    "interface_Gbps_up_to": 2.5
+  },
+  "note": "Page data and display are a point-in-time offer, not a contractual or account-specific quote. Interface speed is not a measured VPN throughput guarantee."
+}

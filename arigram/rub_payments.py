@@ -6,10 +6,12 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints, ValidationError, model_validator
 
+from arigram import rub_offers
+from arigram.config import https_origin
 from arigram.store import Store
-from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch
+from arigram.subscriptions import OrderMismatch
 
 ORDER_ID = r"^[a-f0-9]{32}$"
 PROVIDER_ID = r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
@@ -24,6 +26,23 @@ class ServiceUnavailable(Exception):
 
 class OrderNotFound(Exception):
     pass
+
+
+class PendingOrderConflict(Exception):
+    def __init__(self, order):
+        self.order = order
+
+
+class CheckoutRequest(BaseModel):
+    # Older clients may omit the body or send their former, ignored fields.
+    offer_id: rub_offers.OfferID | None = None
+    order_id: OrderID | None = None
+
+    @model_validator(mode="after")
+    def exclusive_selection(self):
+        if self.offer_id is not None and self.order_id is not None:
+            raise ValueError("Select an offer or resume an existing order")
+        return self
 
 
 def rubles(kopecks: int) -> str:
@@ -80,20 +99,18 @@ class Event(BaseModel):
 
 class YooKassa:
     def __init__(self, shop_id: str, secret: str, webhook_token: str, price: int, origin: str):
-        parsed = urlsplit(origin)
         if (
             not re.fullmatch(r"[0-9]{1,20}", shop_id) or not re.fullmatch(r"[!-~]{12,256}", secret)
             or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", webhook_token)
-            or not 100 <= price <= 10_000_000 or parsed.scheme != "https"
-            or not re.fullmatch(r"[A-Za-z0-9.-]+", parsed.hostname or "")
-            or parsed.netloc.lower() != parsed.hostname or origin.rstrip("/") != f"https://{parsed.netloc}"
+            or not 100 <= price <= 10_000_000
         ):
-            raise ValueError("Invalid YooKassa test shop configuration or HTTPS origin")
+            raise ValueError("Invalid YooKassa test shop configuration")
         self.shop_id = shop_id
         self.secret = secret
         self.webhook_token = webhook_token.encode("ascii")
         self.price = price
-        self.origin = f"https://{parsed.hostname}"
+        self.offers = rub_offers.catalog(price)
+        self.origin = https_origin(origin)
 
     def verifies(self, token: str) -> bool:
         return compare_digest(self.webhook_token, token.encode())
@@ -151,25 +168,41 @@ def find_order(store: Store, shop_id: str, user_id: int, order_id: str | None = 
         return db.execute(query + " ORDER BY rowid DESC LIMIT 1", (shop_id, user_id)).fetchone()
 
 
-def checkout_order(store: Store, provider: YooKassa, user_id: int, now: int):
+def checkout_order(store: Store, provider: YooKassa, user_id: int, now: int,
+                   selection: CheckoutRequest | None = None):
+    selection = selection or CheckoutRequest()
+    offer = next(offer for offer in provider.offers
+                 if offer.id == (selection.offer_id or rub_offers.DEFAULT_OFFER_ID))
     with store.transaction(write=True) as db:
         db.execute(
             """UPDATE rub_orders SET status = 'expired'
                WHERE shop_id = ? AND telegram_id = ? AND status = 'creating' AND created_at <= ?""",
             (provider.shop_id, user_id, now - CHECKOUT_RETRY_WINDOW),
         )
+        if selection.order_id is not None:
+            order = db.execute(
+                "SELECT * FROM rub_orders WHERE shop_id = ? AND telegram_id = ? AND id = ?",
+                (provider.shop_id, user_id, selection.order_id),
+            ).fetchone()
+            if order is None:
+                raise OrderNotFound()
+            return order
         order = db.execute(
             """SELECT * FROM rub_orders WHERE shop_id = ? AND telegram_id = ?
                AND status IN ('creating', 'pending')""",
             (provider.shop_id, user_id),
         ).fetchone()
         if order is not None:
+            if order["duration_days"] != offer.duration_days or (
+                selection.offer_id is not None and order["price_kopecks"] != offer.amount_kopecks
+            ):
+                raise PendingOrderConflict(order)
             return order
         order_id = uuid.uuid4().hex
         return db.execute(
             """INSERT INTO rub_orders (id, shop_id, telegram_id, price_kopecks, duration_days, created_at, return_url)
                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
-            (order_id, provider.shop_id, user_id, provider.price, PREMIUM_TERM_DAYS, now,
+            (order_id, provider.shop_id, user_id, offer.amount_kopecks, offer.duration_days, now,
              f"{provider.origin}/?rub_order={order_id}"),
         ).fetchone()
 
@@ -246,8 +279,11 @@ def redirect_url(payment: Payment) -> str | None:
     raise OrderMismatch("Unexpected YooKassa confirmation URL")
 
 
-def start(store: Store, provider: YooKassa, user_id: int, now: int) -> dict:
-    order = checkout_order(store, provider, user_id, now)
+def start(store: Store, provider: YooKassa, user_id: int, now: int,
+          selection: CheckoutRequest | None = None) -> dict:
+    order = checkout_order(store, provider, user_id, now, selection)
+    if order["status"] not in ("creating", "pending"):
+        return {"order": order_view(order), "confirmation_url": None}
     payment = provider.payment(order["provider_id"]) if order["provider_id"] else provider.create(order)
     order = apply_payment(store, provider, payment, order["id"])
     url = redirect_url(payment) if order["status"] == "pending" else None

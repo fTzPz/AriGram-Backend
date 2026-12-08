@@ -1,0 +1,449 @@
+{
+  "checked_on": "2026-12-08",
+  "timezone": "Europe/Moscow",
+  "source": "https://api.ovh.com/1.0/order/catalog/public/vps?ovhSubsidiary=IE",
+  "catalog_id": 9956,
+  "locale": {
+    "currencyCode": "EUR",
+    "subsidiary": "IE",
+    "taxRate": 23
+  },
+  "source_sha256": "8a98fae9892a6a2f45e7d0b6fd0f3e7bca25380d412400dd586e9ddf39de24dc",
+  "note": "Read-only excerpt of the public catalogue, not an account-specific order or quote. Monetary values use formattedPrice from source; taxes remain separate.",
+  "plans": [
+    {
+      "planCode": "vps-2027-model1",
+      "invoiceName": "VPS-1 2027",
+      "pricings": [
+        {
+          "capacities": [
+            "installation"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 0,
+          "intervalUnit": "none",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 4.49",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront12",
+          "commitment": 12,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 3.81",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P12M",
+            "type": "upfront"
+          }
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront6",
+          "commitment": 6,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 4.26",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P6M",
+            "type": "upfront"
+          }
+        }
+      ],
+      "mandatory_addon_families": [
+        {
+          "name": "os",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-linux"
+          ],
+          "default": null
+        },
+        {
+          "name": "automatedBackup",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-auto-backup-2027-1-model1",
+            "option-auto-backup-2027-7-model1"
+          ],
+          "default": null
+        },
+        {
+          "name": "storage",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-storage-local-2027-model1"
+          ],
+          "default": null
+        }
+      ]
+    },
+    {
+      "planCode": "vps-2027-model2",
+      "invoiceName": "VPS-2 2027",
+      "pricings": [
+        {
+          "capacities": [
+            "installation"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 0,
+          "intervalUnit": "none",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 8.49",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront12",
+          "commitment": 12,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 7.21",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P12M",
+            "type": "upfront"
+          }
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront6",
+          "commitment": 6,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 8.06",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P6M",
+            "type": "upfront"
+          }
+        }
+      ],
+      "mandatory_addon_families": [
+        {
+          "name": "os",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-linux",
+            "option-windows-2027-model2"
+          ],
+          "default": null
+        },
+        {
+          "name": "automatedBackup",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-auto-backup-2027-1-model2",
+            "option-auto-backup-2027-7-model2"
+          ],
+          "default": null
+        },
+        {
+          "name": "storage",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-storage-local-2027-model2",
+            "option-storage-remote-2027"
+          ],
+          "default": null
+        }
+      ]
+    },
+    {
+      "planCode": "vps-2027-model3",
+      "invoiceName": "VPS-3 2027",
+      "pricings": [
+        {
+          "capacities": [
+            "installation"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 0,
+          "intervalUnit": "none",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 12.24",
+          "engagementConfiguration": null
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront12",
+          "commitment": 12,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 10.40",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P12M",
+            "type": "upfront"
+          }
+        },
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "upfront6",
+          "commitment": 6,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 11.62",
+          "engagementConfiguration": {
+            "defaultEndAction": "REACTIVATE_ENGAGEMENT",
+            "duration": "P6M",
+            "type": "upfront"
+          }
+        }
+      ],
+      "mandatory_addon_families": [
+        {
+          "name": "os",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-linux",
+            "option-windows-2027-model3"
+          ],
+          "default": null
+        },
+        {
+          "name": "storage",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-storage-local-2027-model3",
+            "option-storage-remote-2027"
+          ],
+          "default": null
+        },
+        {
+          "name": "automatedBackup",
+          "exclusive": true,
+          "mandatory": true,
+          "addons": [
+            "option-auto-backup-2027-1-model3",
+            "option-auto-backup-2027-7-model3"
+          ],
+          "default": null
+        }
+      ]
+    }
+  ],
+  "selected_mandatory_addons": [
+    {
+      "planCode": "option-linux",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null,
+          "promotions": []
+        }
+      ]
+    },
+    {
+      "planCode": "option-auto-backup-2027-1-model2",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.50",
+          "engagementConfiguration": null,
+          "promotions": [
+            {
+              "name": "VPS-2025-Autobackup-rotation-1-FREE",
+              "type": "percentage",
+              "value": 100,
+              "minimumDuration": 2,
+              "startDate": "2025-07-01T00:00:00+02:00",
+              "endDate": null,
+              "duration": null,
+              "total": {
+                "value": 0,
+                "formattedValue": "€ 0.00",
+                "tax": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "planCode": "option-auto-backup-2027-1-model3",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.60",
+          "engagementConfiguration": null,
+          "promotions": [
+            {
+              "name": "VPS-2025-Autobackup-rotation-1-FREE",
+              "type": "percentage",
+              "value": 100,
+              "minimumDuration": 2,
+              "startDate": "2025-07-01T00:00:00+02:00",
+              "endDate": null,
+              "duration": null,
+              "total": {
+                "value": 0,
+                "formattedValue": "€ 0.00",
+                "tax": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "planCode": "option-storage-local-2027-model2",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null,
+          "promotions": []
+        }
+      ]
+    },
+    {
+      "planCode": "option-storage-local-2027-model3",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null,
+          "promotions": []
+        }
+      ]
+    },
+    {
+      "planCode": "option-storage-local-2027-model1",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.00",
+          "engagementConfiguration": null,
+          "promotions": []
+        }
+      ]
+    },
+    {
+      "planCode": "option-auto-backup-2027-1-model1",
+      "default_monthly_prices": [
+        {
+          "capacities": [
+            "renew"
+          ],
+          "mode": "default",
+          "commitment": 0,
+          "interval": 1,
+          "intervalUnit": "month",
+          "formattedPrice": "€ 0.35",
+          "engagementConfiguration": null,
+          "promotions": [
+            {
+              "name": "VPS-2025-Autobackup-rotation-1-FREE",
+              "type": "percentage",
+              "value": 100,
+              "minimumDuration": 2,
+              "startDate": "2025-07-01T00:00:00+02:00",
+              "endDate": null,
+              "duration": null,
+              "total": {
+                "value": 0,
+                "formattedValue": "€ 0.00",
+                "tax": 0
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

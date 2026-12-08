@@ -1,0 +1,73 @@
+{
+  "source_kind": "authenticated_bot_ui_observation",
+  "source": "https://t.me/QuattroVPN_BOT",
+  "observed_date": "2026-12-08",
+  "observed_time_local": "10:51–10:54",
+  "timezone": "Europe/Moscow",
+  "scope": "Menu observations and purchase quotes only; no payment method invoked, no invoice requested, no purchase, no subscription or location settings changed.",
+  "navigation": [
+    "/start",
+    "Оплата → Новая подписка → срок → устройства → трафик → способы оплаты",
+    "Как считается лимит устройств?",
+    "Мои подписки → подписка → Лимит устройств",
+    "Мои подписки → подписка → Локации",
+    "Главное меню → Список серверов"
+  ],
+  "currency": "RUB",
+  "quote_observation_detail": "All six device-price buttons were observed. Included base traffic follows the offer description; detailed traffic selection screens were inspected only for five devices.",
+  "base_quotes": [
+    {"days": 30, "device_limit": 5, "included_metered_lte_gb": 500, "total_rub": 300},
+    {"days": 30, "device_limit": 10, "included_metered_lte_gb": 500, "total_rub": 450},
+    {"days": 30, "device_limit": 15, "included_metered_lte_gb": 500, "total_rub": 600},
+    {"days": 90, "device_limit": 5, "included_metered_lte_gb": 1500, "total_rub": 900},
+    {"days": 90, "device_limit": 10, "included_metered_lte_gb": 1500, "total_rub": 1350},
+    {"days": 90, "device_limit": 15, "included_metered_lte_gb": 1500, "total_rub": 1800}
+  ],
+  "traffic_quotes_for_five_devices": [
+    {"days": 30, "metered_lte_gb": 500, "total_rub": 300},
+    {"days": 30, "metered_lte_gb": 1000, "total_rub": 450},
+    {"days": 30, "metered_lte_gb": 1500, "total_rub": 600},
+    {"days": 30, "metered_lte_gb": 3000, "total_rub": 1050},
+    {"days": 30, "metered_lte_gb": 5000, "total_rub": 1650},
+    {"days": 90, "metered_lte_gb": 1500, "total_rub": 900},
+    {"days": 90, "metered_lte_gb": 3000, "total_rub": 1350},
+    {"days": 90, "metered_lte_gb": 5000, "total_rub": 1950}
+  ],
+  "payment_menu": {
+    "quote": {"days": 30, "device_limit": 5, "metered_lte_gb": 500, "total_rub": 300},
+    "methods_shown": ["СБП", "Банковская карта РФ", "Telegram Stars", "Crypto Bot", "Heleket (любой кошелёк)"],
+    "method_invoked": false,
+    "provider_availability_verified": false,
+    "fees_or_stars_conversion_verified": false,
+    "purchase_completed": false
+  },
+  "traffic_policy_claimed_by_bot": {
+    "metered_scope": "LTE entries without an unlimited label",
+    "observed_multipliers": [0.1, 0.5, 1],
+    "purchased_balance_carries_forward_without_expiry": true,
+    "mobile_operator_operation_guaranteed": false
+  },
+  "device_policy_claimed_by_bot": {
+    "unit": "physical device",
+    "multiple_client_apps_on_one_device": "one device",
+    "router": "one device",
+    "exact_connected_count_available_in_ui": false,
+    "individual_device_management_available_in_ui": false,
+    "excess_limit_response": "subscription may be reissued; repeated excess may restrict access",
+    "upgrade_policy": "charge for remaining days; upgrade quote not opened",
+    "enforcement_implementation_verified": false
+  },
+  "subscription_actions_shown": [
+    "Подключиться", "Скопировать ссылку", "Продлить", "Ссылка для оплаты",
+    "Докупить трафик", "Лимит устройств", "Локации", "Скрыть ненужные локации", "VLESS ключи"
+  ],
+  "location_groups": ["Быстрые", "Российские", "LTE", "LTE Российские", "Остальные"],
+  "catalog_observations": {
+    "server_count_claimed_in_offer": 665,
+    "categories_or_labels": ["Авто | Самый быстрый", "LTE Авто", "Hysteria2 / Hy2", "LTE безлимитный", "0.1X / 0.5X / 1X", "Torrent", "Япония [10G]", "Хабаровск — Япония [10G]"],
+    "physical_server_count_verified": false,
+    "throughput_verified": false,
+    "t2_reachability_verified": false
+  },
+  "privacy": "Only generic product observations; no phone, OTP, account identifiers, email, personal subscription details, credential URLs, raw snapshots or screenshots."
+}

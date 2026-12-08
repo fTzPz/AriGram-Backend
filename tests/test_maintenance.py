@@ -1,11 +1,17 @@
+import base64
 from contextlib import closing
+import json
 from pathlib import Path
+import secrets
 import sqlite3
 import tempfile
 import unittest
 
+from cryptography.fernet import Fernet
+
 from arigram.maintenance import open_read_only, snapshot, verify
-from arigram.store import Store
+from arigram.store import Store, digest
+from arigram.vpn_access import InvalidSubscription, ManagedVPN, NodeAck, Unavailable
 
 
 class MaintenanceTests(unittest.TestCase):
@@ -36,6 +42,56 @@ class MaintenanceTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             snapshot(self.source, self.copy)
         self.assertEqual(self.copy.read_bytes(), original)
+
+    def test_vpn_restore_keeps_the_credential_and_requires_its_separate_key(self):
+        now = 1_800_000_000
+        key = Fernet.generate_key().decode()
+        active_token, revoked_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        nodes = json.dumps([{
+            "id": "free-eu", "name": "Restore fixture", "country": "DE", "tier": "FREE",
+            "host": "vpn.example", "port": 443, "server_name": "target.example",
+            "public_key": base64.urlsafe_b64encode(bytes(range(1, 33))).decode().rstrip("="),
+            "short_id": "aabbccdd", "token_digest": digest(secrets.token_urlsafe(32)),
+        }])
+        original = ManagedVPN(self.store, nodes, key, "https://arigram.example", None)
+        node = original.nodes["free-eu"]
+        for user, token in ((42, active_token), (43, revoked_token)):
+            self.store.open_session(user, now, None)
+            with self.store.transaction(write=True) as db:
+                original.register_native(db, user, "Restore device", "android", digest(token), now)
+        original.revoke_native(revoked_token, now)
+        lease = original.lease(node, now)
+        self.assertEqual(len(lease["clients"]), 1)
+        original_ack = NodeAck(revision=lease["revision"], lease_id=lease["lease_id"],
+                               expires_at=lease["expires_at"], ready=True)
+        self.assertTrue(original.acknowledge(node, original_ack, now))
+        credential = original.native_subscription(active_token, now)["servers"][0]["uuid"]
+
+        snapshot(self.source, self.copy)
+        snapshot_bytes = self.copy.read_bytes()
+        for secret in (key, active_token, revoked_token, credential):
+            self.assertFalse(secret.encode() in snapshot_bytes)
+        restored_path = self.directory / "restore" / "service.sqlite3"
+        snapshot(self.copy, restored_path)
+        restored = Store(restored_path)
+        with self.assertRaises(ValueError):
+            ManagedVPN(restored, nodes, None, "https://arigram.example", None)
+        wrong_key = ManagedVPN(restored, nodes, Fernet.generate_key().decode(), "https://arigram.example", None)
+        with self.assertRaises(Unavailable):
+            wrong_key.lease(node, lease["expires_at"])
+
+        vpn = ManagedVPN(restored, nodes, key, "https://arigram.example", None)
+        resumed_at = lease["expires_at"]
+        with self.assertRaises(Unavailable):
+            vpn.native_subscription(active_token, resumed_at)
+        fresh = vpn.lease(node, resumed_at)
+        self.assertEqual(fresh["clients"], lease["clients"])
+        ack = NodeAck(revision=fresh["revision"], lease_id=fresh["lease_id"],
+                      expires_at=fresh["expires_at"], ready=True)
+        self.assertTrue(vpn.acknowledge(node, ack, resumed_at))
+        self.assertEqual(vpn.native_subscription(active_token, resumed_at)["servers"][0]["uuid"], credential)
+        with self.assertRaises(InvalidSubscription):
+            vpn.native_subscription(revoked_token, resumed_at)
 
     def test_unrelated_or_missing_sources_do_not_publish_a_snapshot(self):
         invalid = self.directory / "other.sqlite3"

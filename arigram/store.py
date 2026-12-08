@@ -43,8 +43,31 @@ class Store:
             db.execute("INSERT INTO login_challenges VALUES (?, ?)", (digest(nonce), now + LOGIN_CHALLENGE_TTL))
         return nonce
 
+    def create_oidc_challenge(self, previous_session: str | None, now: int) -> tuple[str, str, str, str]:
+        state = secrets.token_urlsafe(32)
+        browser_key = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(48)
+        with self.transaction(write=True) as db:
+            db.execute("DELETE FROM oidc_challenges WHERE expires_at <= ?", (now,))
+            db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            db.execute(
+                "INSERT INTO oidc_challenges VALUES (?, ?, ?, ?, ?, ?)",
+                (digest(state), digest(browser_key), nonce, verifier,
+                 digest(previous_session) if previous_session else None, now + LOGIN_CHALLENGE_TTL),
+            )
+        return state, browser_key, nonce, verifier
+
+    def consume_oidc_challenge(self, state: str, browser_key: str, now: int):
+        with self.transaction(write=True) as db:
+            return db.execute(
+                """DELETE FROM oidc_challenges
+                   WHERE state_digest = ? AND browser_digest = ? AND expires_at > ?
+                   RETURNING nonce, verifier, previous_session_digest""",
+                (digest(state), digest(browser_key), now),
+            ).fetchone()
+
     def sign_in(self, nonce: str, user_id: int, now: int) -> str | None:
-        token = secrets.token_urlsafe(32)
         with self.transaction(write=True) as db:
             challenge = db.execute(
                 "DELETE FROM login_challenges WHERE digest = ? AND expires_at > ?",
@@ -52,14 +75,25 @@ class Store:
             )
             if challenge.rowcount != 1:
                 return None
-            db.execute(
-                "INSERT INTO users VALUES (?, ?) ON CONFLICT(telegram_id) DO NOTHING",
-                (user_id, now),
-            )
-            db.execute(
-                "INSERT INTO sessions (digest, telegram_id, expires_at) VALUES (?, ?, ?)",
-                (digest(token), user_id, now + 86400),
-            )
+            return self._insert_session(db, user_id, now)
+
+    def open_session(self, user_id: int, now: int, previous_session_digest: str | None) -> str:
+        with self.transaction(write=True) as db:
+            if previous_session_digest:
+                db.execute("DELETE FROM sessions WHERE digest = ?", (previous_session_digest,))
+            return self._insert_session(db, user_id, now)
+
+    @staticmethod
+    def _insert_session(db, user_id: int, now: int) -> str:
+        token = secrets.token_urlsafe(32)
+        db.execute(
+            "INSERT INTO users VALUES (?, ?) ON CONFLICT(telegram_id) DO NOTHING",
+            (user_id, now),
+        )
+        db.execute(
+            "INSERT INTO sessions (digest, telegram_id, expires_at) VALUES (?, ?, ?)",
+            (digest(token), user_id, now + 86400),
+        )
         return token
 
     def session(self, key: str, now: int):

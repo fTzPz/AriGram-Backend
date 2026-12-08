@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import os
 import tempfile
@@ -5,8 +7,10 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
+import httpx
 import jwt
 import pyotp
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -14,11 +18,12 @@ from fastapi.testclient import TestClient
 
 from arigram import promotions
 from arigram.bot import TestBot
-from arigram.identity import ISSUER, TelegramIdentity
+from arigram.identity import ISSUER, OIDC_CALLBACK, TelegramIdentity
 from arigram.main import create_app
 from arigram.store import Store, digest
 from arigram.subscriptions import (
-    DAY, OrderMismatch, authorize_checkout, create_order, record_payment, status,
+    DAY, TRIAL_TERM_DAYS, OrderMismatch, TrialUnavailable, authorize_checkout, create_order, record_payment,
+    start_trial, status,
 )
 
 FOUNDER_ID = 6872024982
@@ -84,6 +89,163 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.get("/v1/control/summary").json()["verified_accounts"], 1)
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
+
+    def test_trial_requires_verified_free_account_and_is_once_per_account(self):
+        path = "/v1/subscription/trial"
+        self.assertEqual(self.client.post(path).status_code, 401)
+        self.sign_in(FOUNDER_ID)
+        self.assertEqual(self.client.post(path).status_code, 409)
+        self.sign_in(FREE_ID)
+        self.assertEqual(self.client.post(path, headers={"Origin": "https://different.example"}).status_code, 403)
+        normal = self.client.get("/v1/subscription").json()
+        self.assertEqual(normal["plan"], "FREE")
+        self.assertTrue(normal["trial"]["available"])
+        now = int(time.time())
+        with patch("arigram.main.time.time", return_value=now):
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                results = list(executor.map(lambda _: self.client.post(path), range(4)))
+        expected = {"available": False, "active": True, "started_at": now, "expires_at": now + TRIAL_TERM_DAYS * DAY}
+        for result in results:
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["trial"], expected)
+            self.assertEqual(result.json()["plan"], "PREMIUM")
+            self.assertTrue(result.json()["all_arigram_features"])
+        account = self.client.get("/v1/privacy/export").json()
+        self.assertEqual(account["premium_trial"], {"started_at": now, "expires_at": expected["expires_at"]})
+        expired = status(self.store, FREE_ID, FOUNDER_ID, expected["expires_at"])
+        self.assertEqual(expired["plan"], "FREE")
+        self.assertFalse(expired["trial"]["active"])
+        self.assertFalse(expired["trial"]["available"])
+        with self.assertRaises(TrialUnavailable):
+            start_trial(self.store, FREE_ID, FOUNDER_ID, expected["expires_at"])
+
+    def test_trial_and_purchase_expire_independently_and_refund_preserves_trial(self):
+        self.sign_in(FREE_ID)
+        now = int(time.time())
+        start_trial(self.store, FREE_ID, FOUNDER_ID, now)
+        trial_deadline = now + DAY * TRIAL_TERM_DAYS
+        paid_at = now + DAY
+        payload = create_order(self.store, FREE_ID, 25, paid_at)
+        self.assertTrue(authorize_checkout(self.store, FREE_ID, payload, 25, "XTR", "trial-checkout", paid_at))
+        record_payment(self.store, FREE_ID, payload, 25, "XTR", "trial-payment", paid_at)
+        paid = status(self.store, FREE_ID, FOUNDER_ID, paid_at)
+        self.assertEqual(paid["expires_at"], paid_at + 30 * DAY)
+        self.assertEqual(paid["trial"]["expires_at"], trial_deadline)
+        record_payment(self.store, FREE_ID, payload, 25, "XTR", "trial-payment", paid_at + 1, refund=True)
+        restored = status(self.store, FREE_ID, FOUNDER_ID, paid_at + 1)
+        self.assertEqual(restored["expires_at"], trial_deadline)
+        self.assertTrue(restored["trial"]["active"])
+        self.assertEqual(status(self.store, FREE_ID, FOUNDER_ID, paid_at + 1, include_trial=False)["plan"], "FREE")
+
+    def test_existing_premium_does_not_consume_or_allow_the_trial(self):
+        self.sign_in(FREE_ID)
+        now = int(time.time())
+        payload = create_order(self.store, FREE_ID, 25, now)
+        self.assertTrue(authorize_checkout(self.store, FREE_ID, payload, 25, "XTR", "paid-checkout", now))
+        record_payment(self.store, FREE_ID, payload, 25, "XTR", "paid-payment", now)
+        self.assertEqual(self.client.post("/v1/subscription/trial").status_code, 409)
+        active = self.client.get("/v1/subscription").json()["trial"]
+        self.assertFalse(active["available"])
+        self.assertIsNone(active["started_at"])
+        record_payment(self.store, FREE_ID, payload, 25, "XTR", "paid-payment", now, refund=True)
+        eligible = self.client.get("/v1/subscription").json()["trial"]
+        self.assertTrue(eligible["available"])
+
+    def redirect_client(self):
+        config = {
+            **self.env, "ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET": "local-test-client-secret",
+            "ARIGRAM_PUBLIC_ORIGIN": str(self.client.base_url),
+        }
+        with patch.dict(os.environ, config, clear=True):
+            client = TestClient(create_app(), base_url=self.client.base_url, follow_redirects=False)
+        self.addCleanup(client.close)
+        return client
+
+    def test_redirect_login_validates_pkce_and_grants_founder_once(self):
+        client = self.redirect_client()
+        self.assertEqual(client.post("/v1/login/challenge").json(), {"mode": "redirect"})
+        self.assertEqual(client.post("/v1/login/oidc/start").status_code, 415)
+        start = client.post("/v1/login/oidc/start", json={})
+        challenge_cookie = start.headers["set-cookie"]
+        for attribute in ("HttpOnly", "Secure", "SameSite=lax", "Path=/"):
+            self.assertIn(attribute, challenge_cookie)
+        authorization = urlsplit(start.json()["authorization_url"])
+        self.assertEqual(f"{authorization.scheme}://{authorization.netloc}{authorization.path}", f"{ISSUER}/auth")
+        query = {key: value[0] for key, value in parse_qs(authorization.query).items()}
+        self.assertEqual(query["scope"], "openid profile")
+        self.assertEqual(query["code_challenge_method"], "S256")
+        self.assertEqual(query["redirect_uri"], f"https://arigram.example{OIDC_CALLBACK}")
+        callback = {"code": "local-authorization-code", "state": query["state"]}
+        token = self.signed(query["nonce"], user_id=str(FOUNDER_ID), preferred_username="DifferentName")
+
+        def exchange(url, *, data, auth, follow_redirects, timeout):
+            self.assertEqual(url, f"{ISSUER}/token")
+            self.assertEqual(auth, (CLIENT_ID, "local-test-client-secret"))
+            self.assertFalse(follow_redirects)
+            self.assertEqual(data["code"], callback["code"])
+            self.assertEqual(data["redirect_uri"], query["redirect_uri"])
+            digest = hashlib.sha256(data["code_verifier"].encode()).digest()
+            self.assertEqual(base64.urlsafe_b64encode(digest).decode().rstrip("="), query["code_challenge"])
+            return httpx.Response(200, json={"id_token": token}, request=httpx.Request("POST", url))
+
+        with (patch("arigram.identity.httpx.post", side_effect=exchange) as token_request,
+              patch("jwt.PyJWKClient.get_signing_key_from_jwt", return_value=self.jwk)):
+            other_browser = self.redirect_client()
+            self.assertEqual(other_browser.get(OIDC_CALLBACK, params=callback).headers["location"], "/?login=challenge")
+            self.assertEqual(client.get(OIDC_CALLBACK, params={
+                **callback, "state": "x" * 43,
+            }).headers["location"], "/?login=challenge")
+            token_request.assert_not_called()
+            result = client.get(OIDC_CALLBACK, params=callback)
+            self.assertEqual(result.status_code, 303)
+            self.assertEqual(result.headers["location"], "/")
+            self.assertIn("SameSite=strict", result.headers.get_list("set-cookie")[1])
+            self.assertEqual(client.get(OIDC_CALLBACK, params=callback).headers["location"], "/?login=challenge")
+            token_request.assert_called_once()
+
+        self.assertEqual(client.get("/v1/subscription").json()["plan"], "LIFETIME_PREMIUM")
+        self.assertEqual(client.get("/v1/control/summary").status_code, 403)
+
+    def test_redirect_login_rejects_expired_cancelled_and_unverified_identity(self):
+        client = self.redirect_client()
+
+        def start():
+            response = client.post("/v1/login/oidc/start", json={})
+            query = urlsplit(response.json()["authorization_url"]).query
+            return {key: value[0] for key, value in parse_qs(query).items()}
+
+        expired = start()
+        with self.store.transaction(write=True) as db:
+            db.execute("UPDATE oidc_challenges SET expires_at = 0")
+        self.assertEqual(client.get(OIDC_CALLBACK, params={
+            "state": expired["state"], "code": "expired",
+        }).headers["location"], "/?login=challenge")
+        cancelled = start()
+        self.assertEqual(client.get(OIDC_CALLBACK, params={
+            "state": cancelled["state"], "error": "access_denied", "error_description": "never reflect this",
+        }).headers["location"], "/?login=cancelled")
+
+        for changes in ({"nonce": "wrong"}, {"aud": "wrong"}, {"iss": "wrong"}, {"exp": 1}):
+            with self.subTest(changes=changes):
+                flow = start()
+                claims = {"nonce": flow["nonce"], **changes}
+                token = self.signed(user_id=FREE_ID, preferred_username="Savlinzy", **claims)
+                with (patch("arigram.main.TelegramCodeFlow.exchange", return_value=token),
+                      patch("jwt.PyJWKClient.get_signing_key_from_jwt", return_value=self.jwk)):
+                    result = client.get(OIDC_CALLBACK, params={
+                        "state": flow["state"], "code": "ignored",
+                    })
+                self.assertEqual(result.headers["location"], "/?login=verify")
+                self.assertEqual(client.get("/v1/subscription").status_code, 401)
+
+        flow = start()
+        token = self.signed(flow["nonce"], FREE_ID, preferred_username="Savlinzy")
+        with (patch("arigram.main.TelegramCodeFlow.exchange", return_value=token),
+              patch("jwt.PyJWKClient.get_signing_key_from_jwt", return_value=self.jwk)):
+            response = client.get(OIDC_CALLBACK, params={"state": flow["state"], "code": "ignored"})
+        self.assertEqual(response.headers["location"], "/")
+        self.assertEqual(client.get("/v1/subscription").json()["role"], "USER")
+        self.assertEqual(client.get("/v1/control/summary").status_code, 403)
 
     def test_pilot_guard_authentication_bounds_and_no_echo(self):
         path = "/v1/guard/message"

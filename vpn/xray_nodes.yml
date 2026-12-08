@@ -1,0 +1,12 @@
+---
+- name: Configure explicitly inventoried owned AriVPN Xray nodes
+  hosts: arivpn_xray
+  become: true
+  gather_facts: true
+  gather_subset:
+    - min
+  serial: 1
+  any_errors_fatal: true
+  force_handlers: false
+  roles:
+    - arivpn_xray

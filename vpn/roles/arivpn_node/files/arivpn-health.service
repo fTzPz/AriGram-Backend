@@ -1,0 +1,19 @@
+[Unit]
+Description=Report AriVPN WireGuard node status
+Wants=network-online.target
+After=network-online.target wg-quick@ari0.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/wireguard/ari0-health.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/arivpn/report_health.py
+TimeoutStartSec=25s
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

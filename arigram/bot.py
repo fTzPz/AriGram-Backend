@@ -122,6 +122,9 @@ class TestBot:
         if command in ("/subscription", "/premium"):
             subscription = status(store, user_id, self.founder_id, now)
             text = subscription.get("title", subscription["plan"])
+            trial = subscription.get("trial")
+            if trial and trial["active"] and trial["expires_at"] == subscription["expires_at"]:
+                text = "AriGram Premium · активен пробный период"
         elif command in ("/start", "/help"):
             text = "Тестовая среда AriGram Pay\n/subscription · подписка\n/plans · тариф\n/paysupport · помощь"
         elif command == "/plans":

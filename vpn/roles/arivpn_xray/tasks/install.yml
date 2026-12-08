@@ -1,0 +1,274 @@
+---
+- name: Install the Python and TLS prerequisites
+  ansible.builtin.apt:
+    name: [python3, ca-certificates, acl, coreutils]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Require the agent's Python language baseline
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)']
+    expand_argument_vars: false
+  changed_when: false
+
+- name: Create the dedicated service group
+  ansible.builtin.group:
+    name: arivpn-node
+    system: true
+    state: present
+  register: arivpn_xray_group
+
+- name: Create the unprivileged non-login service account
+  ansible.builtin.user:
+    name: arivpn-node
+    group: arivpn-node
+    groups: ''
+    append: false
+    system: true
+    create_home: false
+    home: /nonexistent
+    shell: /usr/sbin/nologin
+    password_lock: true
+    state: present
+  register: arivpn_xray_account
+
+- name: Reject an existing privileged account or group under the service name
+  ansible.builtin.assert:
+    that:
+      - arivpn_xray_account.uid | int > 0
+      - arivpn_xray_group.gid | int > 0
+
+- name: Create root-owned code and release directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+    follow: false
+  loop:
+    - /opt/arivpn
+    - /opt/arivpn/bin
+    - /opt/arivpn/xray
+    - /opt/arivpn/releases
+    - "{{ arivpn_xray_release_dir }}"
+
+- name: Install the reviewed supervisor and validation modules
+  ansible.builtin.copy:
+    src: "{{ arivpn_xray_source_dir }}/{{ item }}"
+    dest: "/opt/arivpn/xray/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+    follow: false
+    backup: false
+  loop:
+    - __init__.py
+    - config.py
+    - node_agent.py
+    - child.py
+    - engine_binary.py
+    - validate_installation.py
+    - download_core.py
+  notify: Restart AriVPN Xray
+
+- name: Download the exact official release into an immutable staging path once
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/timeout
+      - --kill-after=5s
+      - 180s
+      - /usr/bin/python3
+      - /opt/arivpn/xray/download_core.py
+      - --output
+      - "{{ arivpn_xray_release_dir }}/xray"
+    creates: "{{ arivpn_xray_release_dir }}/xray"
+    expand_argument_vars: false
+
+- name: Inspect the pinned staged executable without following a symlink
+  ansible.builtin.stat:
+    path: "{{ arivpn_xray_release_dir }}/xray"
+    follow: false
+    get_checksum: true
+    checksum_algorithm: sha256
+  register: arivpn_xray_staged_binary
+
+- name: Require the exact staged executable before activation
+  ansible.builtin.assert:
+    that:
+      - arivpn_xray_staged_binary.stat.isreg | default(false)
+      - not (arivpn_xray_staged_binary.stat.islnk | default(false))
+      - arivpn_xray_staged_binary.stat.uid == 0
+      - arivpn_xray_staged_binary.stat.mode == '0755'
+      - arivpn_xray_staged_binary.stat.checksum == arivpn_xray_executable_sha256
+    fail_msg: "The immutable release path must contain the pinned, root-owned regular executable; inspect a mismatch manually."
+
+- name: Atomically install the already verified executable
+  ansible.builtin.copy:
+    src: "{{ arivpn_xray_release_dir }}/xray"
+    dest: /opt/arivpn/bin/xray
+    remote_src: true
+    owner: root
+    group: root
+    mode: preserve
+    follow: false
+    backup: false
+  notify: Restart AriVPN Xray
+
+- name: Create restricted settings directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: arivpn-node
+    mode: '0750'
+    follow: false
+  loop:
+    - /etc/arivpn
+    - /etc/arivpn/.enrollment-stage
+
+- name: Inspect the current active node configuration
+  ansible.builtin.stat:
+    path: /etc/arivpn/node.json
+    follow: false
+    get_checksum: true
+    checksum_algorithm: sha256
+  register: arivpn_xray_active_settings
+  no_log: true
+
+- name: Reject an unexpected active configuration file type
+  ansible.builtin.assert:
+    that:
+      - >-
+        not arivpn_xray_active_settings.stat.exists
+        or (arivpn_xray_active_settings.stat.isreg | default(false)
+            and not (arivpn_xray_active_settings.stat.islnk | default(false)))
+  no_log: true
+
+- name: Stage and validate changed settings before replacing the active file
+  when: (arivpn_xray_active_settings.stat.checksum | default('')) != arivpn_xray_source_settings.stat.checksum
+  block:
+    - name: Copy the private candidate enrollment
+      ansible.builtin.copy:
+        src: "{{ arivpn_xray_node_config_src }}"
+        dest: /etc/arivpn/.enrollment-stage/node.json
+        owner: arivpn-node
+        group: arivpn-node
+        mode: '0600'
+        follow: false
+        backup: false
+      no_log: true
+      diff: false
+
+    - name: Validate candidate settings and Xray config as the service account
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/timeout
+          - --kill-after=2s
+          - 20s
+          - /usr/bin/python3
+          - /opt/arivpn/xray/validate_installation.py
+          - --settings
+          - /etc/arivpn/.enrollment-stage/node.json
+          - --node-id
+          - "{{ arivpn_xray_node_id }}"
+          - --xray
+          - /opt/arivpn/bin/xray
+          - --sha256
+          - "{{ arivpn_xray_executable_sha256 }}"
+        expand_argument_vars: false
+      become: true
+      become_user: arivpn-node
+      changed_when: false
+      no_log: true
+
+    - name: Atomically activate the validated private settings
+      ansible.builtin.copy:
+        src: /etc/arivpn/.enrollment-stage/node.json
+        dest: /etc/arivpn/node.json
+        remote_src: true
+        owner: arivpn-node
+        group: arivpn-node
+        mode: preserve
+        follow: false
+        backup: false
+      no_log: true
+      diff: false
+      notify: Restart AriVPN Xray
+  always:
+    - name: Remove the candidate secret after success or failure
+      ansible.builtin.file:
+        path: /etc/arivpn/.enrollment-stage/node.json
+        state: absent
+      no_log: true
+      diff: false
+
+- name: Keep active settings private and owned by their service account
+  ansible.builtin.file:
+    path: /etc/arivpn/node.json
+    state: file
+    owner: arivpn-node
+    group: arivpn-node
+    mode: '0600'
+    follow: false
+  no_log: true
+  diff: false
+
+- name: Validate the installed settings and binary before any restart
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/timeout
+      - --kill-after=2s
+      - 20s
+      - /usr/bin/python3
+      - /opt/arivpn/xray/validate_installation.py
+      - --settings
+      - /etc/arivpn/node.json
+      - --node-id
+      - "{{ arivpn_xray_node_id }}"
+      - --xray
+      - /opt/arivpn/bin/xray
+      - --sha256
+      - "{{ arivpn_xray_executable_sha256 }}"
+    expand_argument_vars: false
+  become: true
+  become_user: arivpn-node
+  changed_when: false
+  no_log: true
+
+- name: Install the executable hash environment
+  ansible.builtin.template:
+    src: xray.env.j2
+    dest: /etc/arivpn/xray.env
+    owner: root
+    group: root
+    mode: '0600'
+    backup: false
+  notify: Restart AriVPN Xray
+
+- name: Install the single supervisor and engine systemd unit
+  ansible.builtin.copy:
+    src: "{{ arivpn_xray_source_dir }}/arivpn-xray.service"
+    dest: /etc/systemd/system/arivpn-xray.service
+    owner: root
+    group: root
+    mode: '0644'
+    follow: false
+    backup: false
+  notify: Restart AriVPN Xray
+
+- name: Verify the installed unit syntax before reloading it
+  ansible.builtin.command:
+    argv: [/usr/bin/systemd-analyze, verify, /etc/systemd/system/arivpn-xray.service]
+    expand_argument_vars: false
+  changed_when: false
+
+- name: Apply validated changes only after all gates passed
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure the validated supervisor starts at boot and is running
+  ansible.builtin.systemd_service:
+    name: arivpn-xray.service
+    enabled: true
+    state: started

@@ -1,0 +1,9 @@
+---
+# Intentionally empty. No localhost, IP address, SSH login or live credentials.
+# Copy outside the repository and add only your authorized, budgeted hosts.
+# Each host must define arivpn_xray_node_id and an absolute controller-side
+# arivpn_xray_node_config_src pointing to its enrolled 0600 node.json.
+all:
+  children:
+    arivpn_xray:
+      hosts: {}

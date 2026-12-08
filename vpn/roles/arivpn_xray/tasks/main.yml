@@ -1,0 +1,97 @@
+---
+- name: Require the explicit remote deployment group and supported platform
+  ansible.builtin.assert:
+    that:
+      - "'arivpn_xray' in group_names"
+      - (ansible_connection | default('ssh')) != 'local'
+      - inventory_hostname not in ['localhost', '127.0.0.1', '::1']
+      - ansible_version.full is version('2.16', '>=')
+      - ansible_facts.system == 'Linux'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.service_mgr == 'systemd'
+      - >-
+        (ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version is version('22.04', '>='))
+        or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version is version('12', '>='))
+    fail_msg: "Use an explicitly inventoried remote Debian 12+ or Ubuntu 22.04+ amd64 systemd host."
+
+- name: Require one private enrollment source per node
+  ansible.builtin.assert:
+    that:
+      - arivpn_xray_node_id is defined
+      - (arivpn_xray_node_id | default('')) is match('^[a-z0-9][a-z0-9-]{0,31}$')
+      - arivpn_xray_node_config_src is defined
+      - arivpn_xray_node_config_src is string
+      - (arivpn_xray_node_config_src | default('')) is match('^/')
+    fail_msg: "Provide a node ID and an absolute private enrollment file path on the controller."
+  no_log: true
+
+- name: Keep the reviewed upstream version and both release hashes pinned
+  ansible.builtin.assert:
+    that:
+      - arivpn_xray_version == '26.11.9'
+      - arivpn_xray_archive_sha256 == 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
+      - arivpn_xray_executable_sha256 == 'e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d'
+    fail_msg: "Update the downloader, role pins and validation together through a reviewed source change."
+
+- name: Read an existing service account without changing it
+  ansible.builtin.getent:
+    database: passwd
+    key: arivpn-node
+    fail_key: false
+  no_log: true
+
+- name: Read an existing service group without changing it
+  ansible.builtin.getent:
+    database: group
+    key: arivpn-node
+    fail_key: false
+  no_log: true
+
+- name: Reject privileged UID or GID aliases before any account mutation
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_facts.getent_passwd['arivpn-node'] | default(none)) is none
+        or ((ansible_facts.getent_passwd['arivpn-node'][1] | int) > 0
+            and (ansible_facts.getent_passwd['arivpn-node'][2] | int) > 0)
+      - >-
+        (ansible_facts.getent_group['arivpn-node'] | default(none)) is none
+        or (ansible_facts.getent_group['arivpn-node'][1] | int) > 0
+    fail_msg: "The reserved service name must not refer to UID 0 or GID 0; inspect the host account mapping manually."
+  no_log: true
+
+- name: Validate the controller enrollment before changing the target
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ arivpn_xray_source_dir }}/validate_installation.py"
+      - --settings
+      - "{{ arivpn_xray_node_config_src }}"
+      - --node-id
+      - "{{ arivpn_xray_node_id }}"
+    expand_argument_vars: false
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Read only the validated controller enrollment checksum
+  ansible.builtin.stat:
+    path: "{{ arivpn_xray_node_config_src }}"
+    follow: false
+    get_checksum: true
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: arivpn_xray_source_settings
+  no_log: true
+
+- name: Install the reviewed node on the explicitly selected target
+  ansible.builtin.import_tasks: install.yml
+  when: not ansible_check_mode
+
+- name: Explain the deliberately limited dry run
+  ansible.builtin.debug:
+    msg: "Check mode validates inventory, platform and the private local enrollment; no installation, download or service change is attempted."
+  when: ansible_check_mode

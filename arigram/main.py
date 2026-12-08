@@ -7,19 +7,30 @@ from typing import Annotated, Literal
 
 import jwt
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from arigram import ari_ai, control, guard, notes, promotions, releases, rub_payments, support
+from arigram import (
+    ari_ai, control, guard, notes, promotions, releases, rub_payments, support, vpn_access, vpn_pairing, vpn_profiles,
+)
+from arigram import rub_offers
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
-from arigram.identity import REQUIRED_CLAIMS, LoginChallengeError, TelegramIdentity, telegram_id
+from arigram.config import https_origin
+from arigram.identity import (
+    OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
+    TelegramCodeFlow, TelegramIdentity, telegram_id,
+)
+from arigram.request_security import RequestSecurityMiddleware, origin_key
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
-from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, status
+from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, TrialUnavailable, start_trial, status, trial_window
 
 SESSION = "__Host-ari_session"
 CHALLENGE = "__Host-ari_challenge"
+OIDC_BROWSER = "__Host-ari_oidc"
 COOKIE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 ASSETS = Path(__file__).with_name("assets")
 LOGIN_LOG = logging.getLogger("uvicorn.error.arigram.login")
@@ -79,7 +90,17 @@ def create_app() -> FastAPI:
     founder_id = telegram_id(int(founder_setting)) if founder_setting else None
     client_id = os.getenv("ARIGRAM_TELEGRAM_CLIENT_ID")
     identity = TelegramIdentity(client_id) if client_id else None
+    oidc_secret = os.getenv("ARIGRAM_TELEGRAM_OIDC_CLIENT_SECRET")
+    oidc = None
+    if oidc_secret:
+        if identity is None:
+            raise ValueError("Telegram OIDC requires a client ID")
+        oidc = TelegramCodeFlow(identity.client_id, oidc_secret, os.getenv("ARIGRAM_PUBLIC_ORIGIN", ""))
     catalog = Catalog(os.getenv("ARIGRAM_VPN_CATALOG"))
+    managed_vpn = vpn_access.ManagedVPN(
+        store, os.getenv("ARIGRAM_VPN_ACCESS_NODES"), os.getenv("ARIGRAM_VPN_CREDENTIAL_KEY"),
+        os.getenv("ARIGRAM_PUBLIC_ORIGIN"), founder_id,
+    )
     totp = os.getenv("ARIGRAM_CONTROL_TOTP_SECRET")
     if totp and not re.fullmatch(r"[A-Z2-7]{32}", totp):
         raise ValueError("Control requires a random 160-bit base32 TOTP secret")
@@ -92,7 +113,8 @@ def create_app() -> FastAPI:
     yookassa = rub_payments.YooKassa(
         shop_id, os.environ["ARIGRAM_YOOKASSA_TEST_SECRET"],
         os.environ["ARIGRAM_YOOKASSA_TEST_WEBHOOK_TOKEN"],
-        int(os.environ["ARIGRAM_YOOKASSA_TEST_30_DAY_PRICE_KOPECKS"]),
+        int(os.getenv("ARIGRAM_YOOKASSA_TEST_30_DAY_PRICE_KOPECKS")
+            or rub_offers.DEFAULT_30_DAY_PRICE_KOPECKS),
         os.environ["ARIGRAM_PUBLIC_ORIGIN"],
     ) if shop_id else None
     pay_bot_name = os.getenv("ARIGRAM_PAY_TEST_BOT_USERNAME", "")
@@ -106,11 +128,15 @@ def create_app() -> FastAPI:
         raise ValueError("AriAI daily limit must be positive")
 
     app = FastAPI(title="AriGram", docs_url=None, redoc_url=None, openapi_url=None)
+    public_origin = os.getenv("ARIGRAM_PUBLIC_ORIGIN")
+    app.add_middleware(RequestSecurityMiddleware,
+                       public_origin=https_origin(public_origin) if public_origin else None)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
@@ -145,8 +171,8 @@ def create_app() -> FastAPI:
             raise HTTPException(403, "MFA required")
         return row
 
-    def set_cookie(response: Response, name: str, value: str, age: int):
-        response.set_cookie(name, value, max_age=age, secure=True, httponly=True, samesite="strict")
+    def set_cookie(response: Response, name: str, value: str, age: int, *, same_site: Literal["strict", "lax"] = "strict"):
+        response.set_cookie(name, value, max_age=age, secure=True, httponly=True, samesite=same_site)
 
     @app.get("/")
     def index():
@@ -164,6 +190,10 @@ def create_app() -> FastAPI:
     def tools_javascript():
         return FileResponse(ASSETS / "tools.js", media_type="text/javascript")
 
+    @app.get("/vpn.js")
+    def vpn_javascript():
+        return FileResponse(ASSETS / "vpn.js", media_type="text/javascript")
+
     @app.get("/v1/tools")
     def tool_configuration():
         return {
@@ -180,6 +210,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/login/challenge")
     def challenge(response: Response):
+        if oidc is not None:
+            return {"mode": "redirect"}
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = store.create_nonce(int(time.time()))
@@ -188,6 +220,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/login/telegram")
     def login(payload: Login, request: Request, response: Response):
+        if oidc is not None:
+            raise HTTPException(410, "Restart Telegram sign-in")
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = request.cookies.get(CHALLENGE, "")
@@ -216,6 +250,57 @@ def create_app() -> FastAPI:
         LOGIN_LOG.info("Telegram sign-in confirmed")
         return status(store, user_id, founder_id, now)
 
+    @app.post("/v1/login/oidc/start")
+    def start_oidc(request: Request, response: Response):
+        if oidc is None:
+            raise HTTPException(404)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(415)
+        previous = request.cookies.get(SESSION, "")
+        state, browser_key, nonce, verifier = store.create_oidc_challenge(
+            previous if COOKIE_PATTERN.fullmatch(previous) else None, int(time.time()),
+        )
+        set_cookie(response, OIDC_BROWSER, browser_key, LOGIN_CHALLENGE_TTL, same_site="lax")
+        return {"authorization_url": oidc.authorization_url(state, nonce, verifier)}
+
+    def finish_oidc(result: str | None = None, *, clear_challenge: bool = True):
+        response = RedirectResponse("/" if result is None else f"/?login={result}", status_code=303)
+        if clear_challenge:
+            response.delete_cookie(OIDC_BROWSER, secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.get(OIDC_CALLBACK)
+    def complete_oidc(request: Request):
+        if oidc is None or identity is None:
+            raise HTTPException(404)
+        states = request.query_params.getlist("state")
+        browser_key = request.cookies.get(OIDC_BROWSER, "")
+        if len(states) != 1 or not COOKIE_PATTERN.fullmatch(states[0]) or not COOKIE_PATTERN.fullmatch(browser_key):
+            return finish_oidc("challenge", clear_challenge=False)
+        oidc_challenge = store.consume_oidc_challenge(states[0], browser_key, int(time.time()))
+        if oidc_challenge is None:
+            return finish_oidc("challenge", clear_challenge=False)
+        errors = request.query_params.getlist("error")
+        codes = request.query_params.getlist("code")
+        if errors == ["access_denied"] and not codes:
+            return finish_oidc("cancelled")
+        if errors or len(codes) != 1 or not re.fullmatch(r"[!-~]{1,2048}", codes[0]):
+            return finish_oidc("provider")
+        try:
+            id_token = oidc.exchange(codes[0], oidc_challenge["verifier"])
+            user_id = identity.verify(id_token, oidc_challenge["nonce"])
+        except (CodeExchangeError, jwt.PyJWKClientConnectionError) as error:
+            LOGIN_LOG.warning("Telegram redirect sign-in could not reach provider: %s", type(error).__name__)
+            return finish_oidc("provider")
+        except (jwt.PyJWTError, ValueError, TypeError) as error:
+            LOGIN_LOG.warning("Telegram redirect sign-in could not verify token: %s", type(error).__name__)
+            return finish_oidc("verify")
+        token = store.open_session(user_id, int(time.time()), oidc_challenge["previous_session_digest"])
+        response = finish_oidc()
+        set_cookie(response, SESSION, token, 86400)
+        LOGIN_LOG.info("Telegram redirect sign-in confirmed")
+        return response
+
     @app.post("/v1/logout")
     def logout(request: Request, response: Response):
         store.sign_out(cookie(request, SESSION))
@@ -226,6 +311,16 @@ def create_app() -> FastAPI:
     def subscription(request: Request):
         row = session(request)
         return status(store, row["telegram_id"], founder_id, int(time.time()))
+
+    @app.post("/v1/subscription/trial")
+    def subscription_trial(request: Request):
+        user_id = session(request)["telegram_id"]
+        now = int(time.time())
+        try:
+            start_trial(store, user_id, founder_id, now)
+        except TrialUnavailable:
+            raise HTTPException(409, "AriGram Premium trial is unavailable for this account") from None
+        return status(store, user_id, founder_id, now)
 
     @app.get("/v1/notes")
     def personal_notes(request: Request):
@@ -306,7 +401,7 @@ def create_app() -> FastAPI:
         now = int(time.time())
         premium = False
         if SESSION in request.cookies:
-            account = status(store, session(request)["telegram_id"], founder_id, now)
+            account = status(store, session(request)["telegram_id"], founder_id, now, include_trial=False)
             premium = account["plan"] in ("PREMIUM", "LIFETIME_PREMIUM")
         return {"servers": catalog.list(store, now, pool=pool, premium=premium)}
 
@@ -322,6 +417,135 @@ def create_app() -> FastAPI:
             raise HTTPException(401, "Invalid node authorization")
         if not catalog.record(store, node, report, int(time.time())):
             raise HTTPException(409, "Health report is outside its time window or already recorded")
+        return {"ok": True}
+
+    @app.exception_handler(vpn_access.Unavailable)
+    async def managed_vpn_unavailable(_request: Request, error: vpn_access.Unavailable):
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+    @app.exception_handler(vpn_access.DeviceNotFound)
+    async def managed_vpn_device_missing(_request: Request, _error: vpn_access.DeviceNotFound):
+        return JSONResponse({"detail": "VPN device not found"}, status_code=404)
+
+    @app.exception_handler(vpn_access.DeviceLimit)
+    async def managed_vpn_device_limit(_request: Request, _error: vpn_access.DeviceLimit):
+        return JSONResponse({"detail": "VPN device limit reached for this plan"}, status_code=409)
+
+    @app.exception_handler(vpn_access.InvalidSubscription)
+    async def managed_vpn_invalid_subscription(_request: Request, _error: vpn_access.InvalidSubscription):
+        return JSONResponse({"detail": "VPN subscription is invalid or expired"}, status_code=401)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_failed(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/v1/vpn/pairings"):
+            return JSONResponse({"detail": "Invalid AriVPN pairing request"}, status_code=422)
+        return await request_validation_exception_handler(request, error)
+
+    @app.exception_handler(vpn_pairing.InvalidPairing)
+    async def pairing_missing(_request: Request, _error: vpn_pairing.InvalidPairing):
+        return JSONResponse({"detail": "AriVPN pairing is invalid, expired or already used"}, status_code=404)
+
+    @app.post("/v1/vpn/pairings", status_code=201)
+    def vpn_start_pairing(body: vpn_pairing.Start, request: Request):
+        managed_vpn.require_configured()
+        try:
+            host = request.client.host if request.client else ""
+            return vpn_pairing.start(store, body, host, int(time.time()), managed_vpn.origin)
+        except vpn_pairing.LimitReached:
+            raise HTTPException(429, "Too many active AriVPN pairing requests",
+                                headers={"Retry-After": str(vpn_pairing.PAIRING_TTL)}) from None
+        except vpn_pairing.DuplicateRequest:
+            raise HTTPException(409, "Generate fresh AriVPN pairing credentials") from None
+
+    @app.post("/v1/vpn/pairings/inspect")
+    def vpn_inspect_pairing(body: vpn_pairing.Approval, request: Request):
+        account = session(request)
+        managed_vpn.require_configured()
+        return {**vpn_pairing.inspect(store, body.code, int(time.time())), "telegram_id": account["telegram_id"]}
+
+    @app.post("/v1/vpn/pairings/approve", status_code=204)
+    def vpn_approve_pairing(body: vpn_pairing.Approval, request: Request):
+        managed_vpn.require_configured()
+        vpn_pairing.approve(store, body.code, cookie(request, SESSION), int(time.time()))
+        return Response(status_code=204)
+
+    @app.post("/v1/vpn/pairings/exchange")
+    def vpn_finish_pairing(body: vpn_pairing.Exchange):
+        managed_vpn.require_configured()
+        registered = vpn_pairing.exchange(store, managed_vpn, body.proof, int(time.time()))
+        if registered is None:
+            return JSONResponse({"state": "awaiting_approval"}, status_code=202,
+                                headers={"Retry-After": str(vpn_pairing.POLL_INTERVAL)})
+        return registered
+
+    @app.post("/v1/vpn/pairings/cancel", status_code=202)
+    def vpn_cancel_pairing(body: vpn_pairing.Exchange, request: Request):
+        managed_vpn.require_configured()
+        try:
+            host = request.client.host if request.client else ""
+            vpn_pairing.cancel(store, managed_vpn, body.proof, host, int(time.time()))
+        except vpn_pairing.LimitReached:
+            raise HTTPException(429, "Too many recent AriVPN pairing requests",
+                                headers={"Retry-After": str(vpn_pairing.CANCEL_RECOVERY_TTL)}) from None
+        return {"state": "canceled"}
+
+    def native_token(request: Request) -> str:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not vpn_access.TOKEN_PATTERN.fullmatch(token):
+            raise HTTPException(401, "Invalid AriVPN authorization")
+        return token
+
+    @app.get("/v1/vpn/native/subscription")
+    def vpn_native_subscription(request: Request):
+        return managed_vpn.native_subscription(native_token(request), int(time.time()))
+
+    @app.delete("/v1/vpn/native/subscription", status_code=202)
+    def vpn_native_logout(request: Request):
+        return managed_vpn.revoke_native(native_token(request), int(time.time()))
+
+    @app.get("/v1/vpn/devices")
+    def vpn_devices(request: Request):
+        return managed_vpn.list_devices(session(request)["telegram_id"], int(time.time()))
+
+    @app.post("/v1/vpn/devices", status_code=201)
+    def vpn_create_device(body: vpn_access.DeviceInput, request: Request):
+        return managed_vpn.create_device(session(request)["telegram_id"], body, int(time.time()))
+
+    @app.patch("/v1/vpn/devices/{device_id}")
+    def vpn_rename_device(device_id: vpn_access.DeviceId, body: vpn_access.DeviceName, request: Request):
+        return managed_vpn.rename_device(session(request)["telegram_id"], device_id, body)
+
+    @app.post("/v1/vpn/devices/{device_id}/subscription-link")
+    def vpn_subscription_link(device_id: vpn_access.DeviceId, request: Request):
+        return managed_vpn.issue_link(session(request)["telegram_id"], device_id, int(time.time()))
+
+    @app.delete("/v1/vpn/devices/{device_id}", status_code=202)
+    def vpn_revoke_device(device_id: vpn_access.DeviceId, request: Request):
+        return managed_vpn.revoke_device(session(request)["telegram_id"], device_id, int(time.time()))
+
+    @app.get("/v1/vpn/sub/{token}")
+    def vpn_subscription_download(token: str, format: Literal["vless", "arigram"] = "vless"):
+        profile = managed_vpn.subscription(token, int(time.time()))
+        headers = {"profile-title": "base64:QXJpVlBO", "profile-update-interval": "1"}
+        if format == "arigram":
+            return JSONResponse(profile, headers=headers)
+        return Response(vpn_profiles.subscription_text(profile["servers"]), media_type="text/plain", headers=headers)
+
+    def managed_node(request: Request, node_id: str):
+        node = managed_vpn.authenticate(node_id, request.headers.get("authorization", ""))
+        if node is None:
+            raise HTTPException(401, "Invalid node authorization")
+        return node
+
+    @app.get("/v1/vpn/nodes/{node_id}/lease")
+    def vpn_node_lease(node_id: NodeId, request: Request):
+        return managed_vpn.lease(managed_node(request, node_id), int(time.time()))
+
+    @app.post("/v1/vpn/nodes/{node_id}/ack")
+    def vpn_node_ack(node_id: NodeId, body: vpn_access.NodeAck, request: Request):
+        node = managed_node(request, node_id)
+        if not managed_vpn.acknowledge(node, body, int(time.time())):
+            raise HTTPException(409, "Node lease is expired or superseded")
         return {"ok": True}
 
     @app.get("/v1/payments")
@@ -344,7 +568,9 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         if user_id == founder_id:
             raise HTTPException(409, "Founder already has a lifetime subscription")
-        if request.method == "POST" and request.headers.get("origin", yookassa.origin) != yookassa.origin:
+        if request.method == "POST" and (
+            origin_key(request.headers.get("origin", yookassa.origin)) != origin_key(yookassa.origin)
+        ):
             raise HTTPException(403, "Unexpected checkout origin")
         return user_id
 
@@ -355,14 +581,23 @@ def create_app() -> FastAPI:
         return {
             "environment": "TEST", "currency": "RUB",
             "amount_kopecks": yookassa.price, "duration_days": PREMIUM_TERM_DAYS,
+            "default_offer_id": rub_offers.DEFAULT_OFFER_ID,
+            "offers": [offer.view() for offer in yookassa.offers],
             "latest_order": rub_payments.order_view(order) if order else None,
         }
 
     @app.post("/v1/payments/rub/checkout")
-    def rub_checkout(request: Request):
+    def rub_checkout(request: Request, body: rub_payments.CheckoutRequest | None = None):
         user_id = rub_account(request)
         try:
-            return rub_payments.start(store, yookassa, user_id, int(time.time()))
+            return rub_payments.start(store, yookassa, user_id, int(time.time()), body)
+        except rub_payments.PendingOrderConflict as conflict:
+            raise HTTPException(409, {
+                "code": "pending_order", "message": "An existing RUB order has different terms",
+                "order": rub_payments.order_view(conflict.order),
+            }) from None
+        except rub_payments.OrderNotFound:
+            raise HTTPException(404, "RUB order not found") from None
         except (rub_payments.ServiceUnavailable, OrderMismatch):
             raise HTTPException(503, "YooKassa test checkout is unavailable") from None
 
@@ -399,6 +634,7 @@ def create_app() -> FastAPI:
         user = session(request)["telegram_id"]
         with store.transaction() as db:
             profile = db.execute("SELECT created_at FROM users WHERE telegram_id = ?", (user,)).fetchone()
+            trial = trial_window(db, user)
             records = db.execute(
                 """SELECT p.charge_id, p.occurred_at, p.refunded_at,
                           o.price_xtr, o.duration_days
@@ -411,6 +647,12 @@ def create_app() -> FastAPI:
             ).fetchall()
             tickets = support.list_owned(db, user)
             personal = notes.list_owned(db, user)
+            vpn_devices = db.execute(
+                """SELECT d.id, d.name, d.platform, d.created_at, d.revoked_at,
+                          s.expires_at AS subscription_expires_at
+                   FROM vpn_access_devices d LEFT JOIN vpn_access_subscriptions s ON s.device_id = d.id
+                   WHERE d.telegram_id = ? ORDER BY d.created_at, d.id""", (user,),
+            ).fetchall()
             ai_usage = db.execute(
                 "SELECT day, calls FROM ai_usage WHERE telegram_id = ? ORDER BY day", (user,),
             ).fetchall()
@@ -423,11 +665,13 @@ def create_app() -> FastAPI:
         return JSONResponse({
             "telegram_id": str(user),
             "account_created_at": profile["created_at"],
+            "premium_trial": trial,
             "test_payments": [dict(row) for row in records],
             "yookassa_test_orders": [rub_payments.order_view(order) for order in rub_orders],
             "promotion_redemptions": [dict(row) for row in codes],
             "support_tickets": tickets,
             "personal_notes": personal,
+            "vpn_devices": [dict(row) for row in vpn_devices],
             "ai_daily_usage": [dict(row) for row in ai_usage],
         }, headers={"Content-Disposition": 'attachment; filename="arigram-data.json"'})
 

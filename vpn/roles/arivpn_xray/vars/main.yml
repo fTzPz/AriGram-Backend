@@ -1,0 +1,8 @@
+---
+# These three pins must match vpn/xray/download_core.py in the same revision.
+# A core upgrade is a reviewed source change, not an arbitrary inventory URL.
+arivpn_xray_version: "26.11.9"
+arivpn_xray_archive_sha256: "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82"
+arivpn_xray_executable_sha256: "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d"
+arivpn_xray_source_dir: "{{ role_path }}/../../xray"
+arivpn_xray_release_dir: "/opt/arivpn/releases/xray-{{ arivpn_xray_version }}-{{ arivpn_xray_executable_sha256[:12] }}"

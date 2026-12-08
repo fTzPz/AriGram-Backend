@@ -1,0 +1,91 @@
+---
+# This playbook never imports/runs the deployment role. Every task is local,
+# read-only apart from disposable helper test files. No SSH or service changes.
+- name: Validate the Xray deployment package locally
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    xray_deployment: "{{ lookup('ansible.builtin.file', playbook_dir + '/xray_nodes.yml') | from_yaml }}"
+    xray_example_inventory: "{{ lookup('ansible.builtin.file', playbook_dir + '/inventory.xray.example.yml') | from_yaml }}"
+    xray_role_pins: "{{ lookup('ansible.builtin.file', playbook_dir + '/roles/arivpn_xray/vars/main.yml') | from_yaml }}"
+  tasks:
+    - name: Require an isolated deployment target and empty example inventory
+      ansible.builtin.assert:
+        that:
+          - xray_deployment | length == 1
+          - xray_deployment[0].hosts == 'arivpn_xray'
+          - xray_deployment[0].serial == 1
+          - not xray_deployment[0].force_handlers
+          - xray_deployment[0].roles == ['arivpn_xray']
+          - xray_example_inventory.all.children.arivpn_xray.hosts == {}
+          - xray_example_inventory.all.children | length == 1
+
+    - name: Match role pins to the actual official downloader constants
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - >-
+            import sys; from xray.download_core import VERSION, ARCHIVE_SHA256, EXECUTABLE_SHA256;
+            assert sys.argv[1:] == [VERSION, ARCHIVE_SHA256, EXECUTABLE_SHA256]
+          - "{{ xray_role_pins.arivpn_xray_version }}"
+          - "{{ xray_role_pins.arivpn_xray_archive_sha256 }}"
+          - "{{ xray_role_pins.arivpn_xray_executable_sha256 }}"
+        chdir: "{{ playbook_dir }}"
+        expand_argument_vars: false
+      changed_when: false
+
+    - name: Run actual Ansible syntax validation against the empty inventory
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -m
+          - ansible.cli.playbook
+          - -i
+          - "{{ playbook_dir }}/inventory.xray.example.yml"
+          - "{{ playbook_dir }}/xray_nodes.yml"
+          - --syntax-check
+        expand_argument_vars: false
+      changed_when: false
+
+    - name: Confirm the example selects no deployment hosts
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -m
+          - ansible.cli.playbook
+          - -i
+          - "{{ playbook_dir }}/inventory.xray.example.yml"
+          - "{{ playbook_dir }}/xray_nodes.yml"
+          - --list-hosts
+        expand_argument_vars: false
+      changed_when: false
+      register: xray_selected_hosts
+
+    - name: Refuse validation if any deployment host was selected
+      ansible.builtin.assert:
+        that:
+          - "'hosts (0)' in xray_selected_hosts.stdout"
+
+    - name: Check systemd unit syntax without installing or starting it
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/systemd-analyze
+          - verify
+          - "{{ playbook_dir }}/xray/arivpn-xray.service"
+        expand_argument_vars: false
+      changed_when: false
+
+    - name: Run isolated enrollment and configuration validation tests
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -m
+          - unittest
+          - vpn.xray.tests.test_installation
+          - -v
+        chdir: "{{ playbook_dir }}/.."
+        expand_argument_vars: false
+      changed_when: false

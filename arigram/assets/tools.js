@@ -30,7 +30,8 @@ function inspectLink(input) {
   if (text.split(/[/?#]/u)[2]?.includes("@")) flags.push("В адресе есть данные перед знаком @.");
   if (url.hostname.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(url.hostname)) flags.push("Адрес ведёт на IP.");
   if (url.hostname.split(".").some(label => label.startsWith("xn--"))) flags.push("Международное имя домена. Сверьте его с ожидаемым адресом.");
-  if (!url.hostname.includes(".") && !url.hostname.startsWith("[")) flags.push("Имя хоста без доменной зоны.");
+  const comparisonHost = url.hostname.replace(/\.$/u, "");
+  if (!comparisonHost.includes(".") && !comparisonHost.startsWith("[")) flags.push("Имя хоста без доменной зоны.");
   return {host: url.hostname, flags};
 }
 
@@ -38,7 +39,7 @@ function checkModeration(text, rules, checkInvites) {
   const normalized = folded(text);
   const phrases = [...new Set(rules.split(/\r?\n/).map(rule => folded(rule.trim())).filter(Boolean))];
   const matches = phrases.filter(phrase => normalized.includes(phrase));
-  const invite = checkInvites && /(?:^|[\s([])(?:(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(?:joinchat\/|\+)|tg:\/\/join\?invite=)[\w-]+/iu.test(text);
+  const invite = checkInvites && /(?:^|[\s\p{Z}(\[\{"'«“‘<])(?:(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(?:joinchat\/|\+)|tg:\/\/join\?invite=)[\w-]+/iu.test(text);
   return {matches, invite};
 }
 
@@ -316,6 +317,7 @@ async function showStarsHistory() {
 
 function showAccountTools() {
   for (const id of ["notes-panel", "privacy-panel", "pay-panel"]) tool(id).hidden = false;
+  showVpnAccount();
   document.querySelectorAll("[data-account-link]").forEach(link => { link.hidden = false; });
   tool("guard-message-form").hidden = false;
   void refreshSessionOverview();

@@ -6,6 +6,16 @@ CREATE TABLE IF NOT EXISTS login_challenges (
 );
 CREATE INDEX IF NOT EXISTS login_challenge_expiry ON login_challenges (expires_at);
 
+CREATE TABLE IF NOT EXISTS oidc_challenges (
+    state_digest TEXT PRIMARY KEY,
+    browser_digest TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    previous_session_digest TEXT,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oidc_challenge_expiry ON oidc_challenges (expires_at);
+
 CREATE TABLE IF NOT EXISTS users (
     telegram_id INTEGER PRIMARY KEY,
     created_at INTEGER NOT NULL
@@ -18,6 +28,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     elevated_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS premium_trials (
+    telegram_id INTEGER PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL CHECK (expires_at > started_at)
+);
 
 CREATE TABLE IF NOT EXISTS control_mfa (
     telegram_id INTEGER PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE,
@@ -128,4 +144,73 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
     calls INTEGER NOT NULL CHECK (calls > 0),
     PRIMARY KEY (day, telegram_id)
+);
+
+-- Managed VLESS access is separate from the existing WireGuard catalog.
+CREATE TABLE IF NOT EXISTS vpn_access_devices (
+    id TEXT PRIMARY KEY,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL CHECK (platform IN ('android', 'windows', 'other')),
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS vpn_access_devices_owner ON vpn_access_devices (telegram_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS vpn_access_subscriptions (
+    device_id TEXT PRIMARY KEY REFERENCES vpn_access_devices(id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vpn_native_subscriptions (
+    device_id TEXT PRIMARY KEY REFERENCES vpn_access_subscriptions(device_id) ON DELETE CASCADE,
+    token_digest TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    has_subscription_link INTEGER NOT NULL DEFAULT 0 CHECK (has_subscription_link IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS vpn_pairings (
+    proof_digest TEXT PRIMARY KEY,
+    code_digest TEXT NOT NULL UNIQUE,
+    token_digest TEXT NOT NULL UNIQUE,
+    peer_digest TEXT NOT NULL,
+    platform TEXT NOT NULL CHECK (platform IN ('android', 'windows')),
+    device_name TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    session_digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS vpn_pairing_expiry ON vpn_pairings (expires_at);
+CREATE INDEX IF NOT EXISTS vpn_pairing_peer ON vpn_pairings (peer_digest);
+
+-- Short-lived receipts let cancellation win even when an exchange response is lost.
+-- Unknown-proof tombstones also stop an in-flight start from arriving after cancel.
+CREATE TABLE IF NOT EXISTS vpn_pairing_outcomes (
+    proof_digest TEXT PRIMARY KEY,
+    peer_digest TEXT NOT NULL,
+    device_id TEXT REFERENCES vpn_access_devices(id) ON DELETE SET NULL,
+    canceled INTEGER NOT NULL CHECK (canceled IN (0, 1)),
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS vpn_pairing_outcome_expiry ON vpn_pairing_outcomes (expires_at);
+CREATE INDEX IF NOT EXISTS vpn_pairing_outcome_peer ON vpn_pairing_outcomes (peer_digest);
+
+CREATE TABLE IF NOT EXISTS vpn_access_credentials (
+    device_id TEXT NOT NULL REFERENCES vpn_access_devices(id) ON DELETE CASCADE,
+    node_id TEXT NOT NULL,
+    ciphertext BLOB NOT NULL,
+    last_lease_expires_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_id, node_id)
+);
+
+CREATE TABLE IF NOT EXISTS vpn_access_leases (
+    node_id TEXT PRIMARY KEY,
+    lease_id TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    ack_revision TEXT,
+    ack_at INTEGER,
+    ack_expires_at INTEGER,
+    ack_ready INTEGER NOT NULL DEFAULT 0 CHECK (ack_ready IN (0, 1))
 );
