@@ -186,6 +186,7 @@ function renderVpnAccessDevices(data) {
 
 async function refreshVpnAccessDevices() {
   const sequence = ++vpnAccessRequest;
+  void refreshVpnPurchases(sequence);
   try {
     const data = await toolRequest("/v1/vpn/devices");
     if (sequence !== vpnAccessRequest) return;
@@ -202,6 +203,40 @@ async function refreshVpnAccessDevices() {
       clearVpnAccessLink();
     }
     vpnAccess("vpn-access-status").textContent = vpnAccessError(error);
+  }
+}
+
+async function refreshVpnPurchases(sequence) {
+  const field = vpnAccess("vpn-purchase-status");
+  try {
+    const data = await toolRequest("/v1/vpn/purchases");
+    if (sequence !== vpnAccessRequest) return;
+    const entitlement = data.entitlement;
+    field.hidden = !data.configured && !data.orders.length;
+    const date = value => new Date(value * 1000).toLocaleString("ru-RU");
+    const labels = {
+      scheduled: "Оплаченный период ещё не начался.", inactive: "Отдельный VPN-период не активен.",
+      unconfigured: "Узлы временно не настроены; оплата сохранена.",
+      awaiting_device: "Добавь профиль или войди в клиент AriVPN.",
+      awaiting_link: "Выдай ссылку профилю или войди в клиент AriVPN.",
+      ready: "Узел подтвердил применение права.", pending: "Ожидаем подтверждения узла.",
+      failed: "Узел не подтвердил готовность. Обратись в поддержку; оплата сохранена.",
+    };
+    let text = "Отдельный AriVPN · тестовая среда. ";
+    if (entitlement.active) {
+      text += `Текущий период: ${entitlement.profile_limit} профилей до ${date(entitlement.transition_at)}. `;
+      if (entitlement.expires_at !== entitlement.transition_at) {
+        text += `Все оплаченные периоды до ${date(entitlement.expires_at)}. `;
+      }
+    } else if (entitlement.next_starts_at) {
+      text += `Следующий оплаченный период с ${date(entitlement.next_starts_at)}. `;
+    }
+    text += labels[data.application] || "Обнови состояние.";
+    field.textContent = text;
+  } catch (error) {
+    if (sequence !== vpnAccessRequest) return;
+    field.textContent = error.status === 401 ? "" : "Не удалось обновить состояние отдельной VPN-оплаты.";
+    field.hidden = error.status === 401;
   }
 }
 

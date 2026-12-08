@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, String
 
 from arigram.config import https_origin
 from arigram.store import Store, digest
-from arigram.subscriptions import status
+from arigram.subscriptions import status_in_transaction
+from arigram import vpn_billing
 from arigram.vpn_profiles import VlessNode, configuration_digest, vless_uri
 
 GRANT_SECONDS = 30 * 86400
@@ -62,7 +63,7 @@ class InvalidSubscription(ValueError):
 def device_limit(account: dict) -> int:
     if account["role"] == "FOUNDER":
         return 5
-    return 3 if account["plan"] == "PREMIUM" else 1
+    return max(3 if account["plan"] == "PREMIUM" else 1, account.get("vpn_profile_limit", 0))
 
 
 class ManagedVPN:
@@ -101,12 +102,18 @@ class ManagedVPN:
             return None
         return node if hmac.compare_digest(digest(token), node.token_digest) else None
 
-    def _account(self, user_id: int, now: int) -> dict:
-        return status(self.store, user_id, self.founder_id, now, include_trial=False)
+    def _account(self, user_id: int, now: int, db=None) -> dict:
+        if db is None:
+            with self.store.transaction() as connection:
+                return self._account(user_id, now, connection)
+        account = status_in_transaction(db, user_id, self.founder_id, now, include_trial=False)
+        purchased = vpn_billing.entitlement(db, user_id, now)
+        return {**account, "vpn_active": purchased["active"],
+                "vpn_profile_limit": purchased["profile_limit"], "vpn_transition_at": purchased["transition_at"]}
 
     @staticmethod
     def _allowed(node: VlessNode, account: dict) -> bool:
-        return node.tier == "FREE" or account["plan"] in ("PREMIUM", "LIFETIME_PREMIUM")
+        return node.tier == "FREE" or account["plan"] in ("PREMIUM", "LIFETIME_PREMIUM") or account.get("vpn_active", False)
 
     @staticmethod
     def _owned(db, user_id: int, device_id: str):
@@ -142,7 +149,7 @@ class ManagedVPN:
         except (InvalidToken, ValueError, KeyError, TypeError):
             raise Unavailable("Managed VPN credentials could not be read") from None
 
-    def _desired(self, db, node: VlessNode, now: int):
+    def _desired(self, db, node: VlessNode, now: int, check_budget=None):
         rows = db.execute(
             """SELECT d.*, s.expires_at AS grant_expires_at FROM vpn_access_devices d
                LEFT JOIN vpn_access_subscriptions s ON s.device_id = d.id
@@ -153,9 +160,11 @@ class ManagedVPN:
         members = []
         expires_at = now + LEASE_SECONDS
         for row in rows:
+            if check_budget is not None:
+                check_budget()
             user_id = row["telegram_id"]
             if user_id not in accounts:
-                accounts[user_id] = self._account(user_id, now)
+                accounts[user_id] = self._account(user_id, now, db)
                 positions[user_id] = 0
             positions[user_id] += 1
             account = accounts[user_id]
@@ -168,6 +177,10 @@ class ManagedVPN:
             # the account's three-device quota drops to one.
             if account["plan"] == "PREMIUM":
                 expires_at = min(expires_at, account["expires_at"])
+            if account.get("vpn_active"):
+                expires_at = min(expires_at, account["vpn_transition_at"])
+        if check_budget is not None:
+            check_budget()
         clients = sorted(({"id": credential, "flow": "xtls-rprx-vision"} for _, credential in members),
                          key=lambda client: client["id"])
         canonical = {"configuration_digest": configuration_digest(node), "clients": clients}
@@ -190,7 +203,7 @@ class ManagedVPN:
             (row["id"],),
         ).fetchone()
         if access is None:
-            account = self._account(row["telegram_id"], now)
+            account = self._account(row["telegram_id"], now, db)
             access = (self._eligible_device_ids(db, row["telegram_id"], account),
                       any(self._allowed(node, account) for node in self.nodes.values()))
         eligible_devices, plan_available = access
@@ -226,18 +239,61 @@ class ManagedVPN:
         self.require_configured()
         with self.store.transaction(write=True) as db:
             desired = {node.id: self._desired(db, node, now) for node in self.nodes.values()}
-            account = self._account(user_id, now)
+            account = self._account(user_id, now, db)
             access = (self._eligible_device_ids(db, user_id, account),
                       any(self._allowed(node, account) for node in self.nodes.values()))
             rows = db.execute("SELECT * FROM vpn_access_devices WHERE telegram_id = ? ORDER BY created_at, id",
                               (user_id,)).fetchall()
             return {"configured": True, "limit": device_limit(account),
+                    "purchase_entitlement": vpn_billing.entitlement(db, user_id, now),
                     "devices": [self._metadata(db, row, now, desired, access) for row in rows]}
+
+    def purchase_ready(self, db, now: int, check_budget=None) -> bool:
+        """Only a configured node with an ACK of the current membership can sell access."""
+        if not self.nodes or self.cipher is None or self.origin is None:
+            return False
+        for node in self.nodes.values():
+            if check_budget is not None:
+                check_budget()
+            revision = self._desired(db, node, now, check_budget)[0]
+            if self._ready(db, node.id, revision, now):
+                return True
+        return False
+
+    def purchase_state(self, db, user_id: int, now: int) -> str:
+        """Report application separately from the durable provider payment."""
+        purchased = vpn_billing.entitlement(db, user_id, now)
+        if not purchased["active"]:
+            return "scheduled" if purchased["next_starts_at"] else "inactive"
+        if not self.nodes or self.cipher is None or self.origin is None:
+            return "unconfigured"
+        rows = db.execute("SELECT * FROM vpn_access_devices WHERE telegram_id = ? AND revoked_at IS NULL",
+                          (user_id,)).fetchall()
+        if not rows:
+            return "awaiting_device"
+        try:
+            desired = {node.id: self._desired(db, node, now) for node in self.nodes.values()}
+            states = [self._metadata(db, row, now, desired) for row in rows]
+        except Unavailable:
+            return "failed"
+        if any(state["state"] == "ready" for state in states):
+            return "ready"
+        if not any(state["subscription_expires_at"] and state["subscription_expires_at"] > now
+                   for state in states):
+            return "awaiting_link"
+        for node_id, (revision, _, _, _) in desired.items():
+            if db.execute(
+                """SELECT 1 FROM vpn_access_leases WHERE node_id = ? AND revision = ? AND ack_revision = ?
+                   AND ack_ready = 0 AND ack_at > ? AND ack_expires_at > ?""",
+                (node_id, revision, revision, now - ACK_SECONDS, now),
+            ).fetchone():
+                return "failed"
+        return "pending"
 
     def create_device(self, user_id: int, body: DeviceInput, now: int) -> dict:
         self.require_configured()
         with self.store.transaction(write=True) as db:
-            account = self._account(user_id, now)
+            account = self._account(user_id, now, db)
             device_id = self._insert_device(db, user_id, body.name, body.platform, now, account)
             row = self._owned(db, user_id, device_id)
             return self._metadata(db, row, now, {})
@@ -280,7 +336,7 @@ class ManagedVPN:
     def register_native(self, db, user_id: int, name: str, platform: str, token_digest: str, now: int) -> dict:
         """Register a native credential in the same transaction that consumes its pairing."""
         self.require_configured()
-        account = self._account(user_id, now)
+        account = self._account(user_id, now, db)
         if not any(self._allowed(node, account) for node in self.nodes.values()):
             raise Unavailable("No VPN node is available for this plan")
         device_id = self._insert_device(db, user_id, name, platform, now, account)
@@ -295,7 +351,7 @@ class ManagedVPN:
             row = self._owned(db, user_id, device_id)
             if row["revoked_at"] is not None:
                 raise DeviceNotFound
-            account = self._account(user_id, now)
+            account = self._account(user_id, now, db)
             allowed = [node for node in self.nodes.values() if self._allowed(node, account)]
             if not allowed:
                 raise Unavailable("No VPN node is available for this plan")

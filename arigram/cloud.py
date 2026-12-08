@@ -76,20 +76,25 @@ def _write(db, user_id: int, revision: int, enabled: bool, document: str | None,
 
 
 def save(store: Store, user_id: int, body: Save, now: int) -> dict:
+    with store.transaction(write=True) as db:
+        return save_in(db, user_id, body, now)
+
+
+def save_in(db, user_id: int, body: Save, now: int) -> dict:
+    """Use an existing write transaction, including native authorization."""
     if not body.consent:
         raise ConsentRequired
     document = body.preferences.model_dump()
-    with store.transaction(write=True) as db:
-        current = read(db, user_id)
-        # A lost successful response can be retried, but cannot undo a pause or delete.
-        if current["enabled"] and current["preferences"] == document and body.revision in (
-            current["revision"], current["revision"] - 1,
-        ):
-            return current
-        if body.revision != current["revision"]:
-            raise Conflict
-        return _write(db, user_id, body.revision + 1, True,
-                      json.dumps(document, sort_keys=True, separators=(",", ":")), now)
+    current = read(db, user_id)
+    # A lost successful response can be retried, but cannot undo a pause or delete.
+    if current["enabled"] and current["preferences"] == document and body.revision in (
+        current["revision"], current["revision"] - 1,
+    ):
+        return current
+    if body.revision != current["revision"]:
+        raise Conflict
+    return _write(db, user_id, body.revision + 1, True,
+                  json.dumps(document, sort_keys=True, separators=(",", ":")), now)
 
 
 def pause(store: Store, user_id: int, revision: int, now: int) -> dict:

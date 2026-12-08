@@ -115,6 +115,10 @@ class Providers:
             self.invoice = json
         return httpx.Response(200, json={"ok": True}, request=httpx.Request("POST", url))
 
+    def bot_transport(self, request):
+        assert request.method == "POST"
+        return self.bot_request(str(request.url), json=json.loads(request.content), timeout=4)
+
     def post(self, url, **kwargs):
         if url == "https://api.openai.com/v1/responses":
             assert kwargs["headers"] == {"Authorization": f"Bearer {AI_KEY}"}
@@ -155,6 +159,11 @@ def fixture(workdir: Path):
         "ARIGRAM_TEST_BOT_TOKEN": "123456:local-fixture",
         "ARIGRAM_TEST_WEBHOOK_SECRET": BOT_HEADER["X-Telegram-Bot-Api-Secret-Token"],
         "ARIGRAM_TEST_30_DAY_PRICE_XTR": "25",
+        # Explicit fixture terms. Never use as deployed commercial defaults.
+        "ARIVPN_TEST_OFFERS_JSON": json.dumps([{
+            "id": "vpn_fixture", "title": "Fixture VPN", "price_xtr": 7,
+            "duration_days": 2, "profile_limit": 2, "scope": "managed_vless",
+        }]),
         "ARIGRAM_PAY_TEST_BOT_USERNAME": "AriGramFixtureBot",
         "ARIGRAM_YOOKASSA_TEST_SHOP_ID": SHOP,
         "ARIGRAM_YOOKASSA_TEST_SECRET": RUB_KEY,
@@ -233,10 +242,15 @@ def fixture(workdir: Path):
 if __name__ == "__main__":
     work = Path(os.environ["ARIGRAM_E2E_WORK"])
     app, providers = fixture(work)
+    original_async_client = httpx.AsyncClient
+    def bot_client(**kwargs):
+        assert kwargs == {"timeout": 4, "follow_redirects": False}
+        return original_async_client(transport=httpx.MockTransport(providers.bot_transport), **kwargs)
     with (
         patch("arigram.identity.httpx.get", side_effect=providers.signing_keys),
         patch("arigram.rub_payments.httpx.request", side_effect=providers.rub_request),
         patch("arigram.bot.httpx.post", side_effect=providers.post),
+        patch("httpx.AsyncClient", side_effect=bot_client),
     ):
         uvicorn.run(
             app, host="127.0.0.1", port=18443, ssl_certfile=work / "test.crt",

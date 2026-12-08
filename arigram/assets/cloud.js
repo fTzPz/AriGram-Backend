@@ -151,6 +151,84 @@
     if (!window.confirm("Удалить настройки из Cloud и выключить синхронизацию? Сохранённые в приложениях настройки и подписка не изменятся.")) return;
     if (await mutate(() => toolRequest(`/v1/cloud/settings?revision=${revision}`, "DELETE"))) apply(defaults);
   });
-  window.addEventListener("focus", () => { if (!el("cloud-panel").hidden) void load(); });
-  window.AriCloud = {show() { el("cloud-panel").hidden = false; void load(); }};
+  let inspectedCode = null;
+  let grantBusy = false;
+  const grantStatus = el("cloud-native-status");
+  function grantControls() {
+    el("cloud-native-inspect").disabled = grantBusy;
+    el("cloud-native-code").disabled = grantBusy;
+    el("cloud-native-refresh").disabled = grantBusy;
+    el("cloud-native-consent").disabled = grantBusy;
+    el("cloud-native-approve").disabled = grantBusy || !inspectedCode || !el("cloud-native-consent").checked;
+    el("cloud-native-grants").querySelectorAll("button").forEach(button => { button.disabled = grantBusy; });
+  }
+  function clearInspection() {
+    inspectedCode = null;
+    el("cloud-native-consent").checked = false;
+    el("cloud-native-approval").hidden = true;
+    grantControls();
+  }
+  async function grants() {
+    const result = await toolRequest("/v1/cloud/native/grants");
+    el("cloud-native-grants").replaceChildren(...result.grants.map(grant => {
+      const row = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `${grant.device_name} · ${grant.platform} · до ${new Date(grant.expires_at * 1000).toLocaleString("ru-RU")} `;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Отозвать Cloud";
+      button.addEventListener("click", async () => {
+        if (grantBusy || !window.confirm("Отозвать разрешение Cloud для этого профиля?")) return;
+        grantBusy = true; grantControls();
+        try {
+          await toolRequest(`/v1/cloud/native/grants/${grant.id}/revoke`, "POST");
+          grantStatus.textContent = "Разрешение Cloud отозвано. VPN-вход остаётся действующим.";
+          await grants();
+        } catch { grantStatus.textContent = "Отзыв не подтверждён. Можно повторить или проверить список разрешений."; }
+        finally { grantBusy = false; grantControls(); }
+      });
+      row.append(label, button);
+      return row;
+    }));
+    grantControls();
+  }
+  async function refreshGrants() {
+    if (grantBusy) return;
+    grantBusy = true; grantControls();
+    try { await grants(); }
+    catch { grantStatus.textContent = "Не удалось получить разрешения Cloud. Войдите в аккаунт и повторите."; }
+    finally { grantBusy = false; grantControls(); }
+  }
+  el("cloud-native-code").addEventListener("input", clearInspection);
+  el("cloud-native-consent").addEventListener("change", grantControls);
+  el("cloud-native-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (grantBusy) return;
+    clearInspection(); grantBusy = true; grantControls();
+    const code = el("cloud-native-code").value.trim().toUpperCase();
+    try {
+      const request = await toolRequest("/v1/cloud/native/requests/inspect", "POST", {code});
+      inspectedCode = code;
+      el("cloud-native-device").textContent = `${request.device_name} · ${request.platform} · аккаунт ${request.account_id}. Только settings:read и settings:write.`;
+      el("cloud-native-approval").hidden = false;
+      grantStatus.textContent = "Сверь устройство и аккаунт, затем дай отдельное разрешение Cloud.";
+    } catch { grantStatus.textContent = "Код недействителен, истёк или принадлежит другому аккаунту. Проверь вход в кабинете и код на устройстве."; }
+    finally { grantBusy = false; grantControls(); }
+  });
+  el("cloud-native-approve").addEventListener("click", async () => {
+    if (grantBusy || !inspectedCode || !el("cloud-native-consent").checked) return;
+    grantBusy = true; grantControls();
+    try {
+      await toolRequest("/v1/cloud/native/requests/approve", "POST", {code: inspectedCode, consent: true});
+      clearInspection();
+      el("cloud-native-code").value = "";
+      grantStatus.textContent = "Разрешение Cloud выдано. Вернись в приложение. Состояние синхронизации не изменилось.";
+      await grants();
+    } catch {
+      grantStatus.textContent = "Ответ не подтверждён. Проверь статус в приложении или список разрешений. Код после одобрения повторно не используется.";
+    } finally { grantBusy = false; grantControls(); }
+  });
+  el("cloud-native-refresh").addEventListener("click", () => { void refreshGrants(); });
+  window.addEventListener("focus", () => { if (!el("cloud-panel").hidden) { void load(); void refreshGrants(); } });
+  window.AriCloud = {show() { el("cloud-panel").hidden = false; void load(); void refreshGrants(); }};
 })();

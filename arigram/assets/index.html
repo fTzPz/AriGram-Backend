@@ -39,7 +39,7 @@
     <section id="cloud-panel" hidden aria-labelledby="cloud-title">
       <h2 id="cloud-title">AriGram Cloud</h2>
       <p>Синхронизация настроек кабинета между вашими устройствами. Изменения вида можно посмотреть до сохранения.</p>
-      <p>Сохраняются тема, размер текста, плотность интерфейса и избранные узлы. Пароли, ключи VPN, ссылки подписки и сообщения сюда не передаются. Приложения Android и Windows пока не применяют эти настройки автоматически.</p>
+      <p>Сохраняются тема, размер текста, плотность интерфейса и избранные узлы. Пароли, ключи VPN, ссылки подписки и сообщения сюда не передаются. Отдельные клиенты AriVPN для Android и Windows могут применять тему и отмечать избранные узлы после отдельного разрешения Cloud. Полный мессенджер AriGram пока не применяет эти настройки.</p>
       <form id="cloud-form">
         <fieldset id="cloud-fields" disabled>
           <label for="cloud-theme">Тема</label>
@@ -76,6 +76,24 @@
         <button id="cloud-use-draft" type="button">Сохранить мой вариант</button>
       </div>
       <p id="cloud-status" role="status" aria-live="polite"></p>
+      <section id="cloud-native" aria-labelledby="cloud-native-title">
+        <h3 id="cloud-native-title">Cloud в приложении AriVPN</h3>
+        <p>Введи код из раздела Cloud в клиенте. Разрешение действует только для настроек этого аккаунта и привязано к его VPN-входу на устройстве. Оно не включает и не возобновляет синхронизацию: это отдельное согласие в форме настроек.</p>
+        <form id="cloud-native-form">
+          <label for="cloud-native-code">Код Cloud с устройства</label>
+          <input id="cloud-native-code" type="text" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+          <button id="cloud-native-inspect" type="submit">Проверить код Cloud</button>
+        </form>
+        <div id="cloud-native-approval" hidden>
+          <p id="cloud-native-device"></p>
+          <p>Доступ: чтение и сохранение безопасных настроек. Приложение не получает доступа к сообщениям, платежам и управлению аккаунтом. Предыдущее разрешение Cloud для этого VPN-профиля будет отозвано.</p>
+          <label><input id="cloud-native-consent" type="checkbox"> Разрешаю этому приложению читать и сохранять настройки Cloud.</label>
+          <button id="cloud-native-approve" type="button" disabled>Разрешить Cloud устройству</button>
+        </div>
+        <p id="cloud-native-status" role="status" aria-live="polite"></p>
+        <button id="cloud-native-refresh" type="button">Проверить разрешения Cloud</button>
+        <ul id="cloud-native-grants"></ul>
+      </section>
     </section>
     <section id="vpn-access-panel" hidden aria-labelledby="vpn-access-title">
       <h2 id="vpn-access-title">Подписка AriVPN</h2>
@@ -83,6 +101,7 @@
       <p id="vpn-access-status" role="status"></p>
       <button id="vpn-access-refresh" type="button">Обновить состояние</button>
       <p id="vpn-access-limit"></p>
+      <p id="vpn-purchase-status" role="status" hidden></p>
       <ul id="vpn-access-devices"></ul>
       <section id="vpn-pairing" hidden aria-labelledby="vpn-pairing-title">
         <h3 id="vpn-pairing-title">Вход в приложение AriVPN</h3>

@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const {checkAccountTools, checkControlSupport} = require("./account-tools.cjs");
+const {checkBotVpn} = require("./bot-vpn.cjs");
 
 const redirectLogin = process.env.ARIGRAM_E2E_LOGIN === "oidc";
 const origin = "https://127.0.0.1:18443";
@@ -245,6 +246,7 @@ async function checkVpnPairing(page, context) {
     await expectText(page, `[data-device-id="${deviceId}"]`, "Доступ настроен на серверах");
     await expectText(page, `[data-device-id="${deviceId}"]`, "Срок доступа в приложении AriVPN");
     await expectText(page, `[data-device-id="${deviceId}"]`, "VPN-ссылка ещё не создана.");
+    await require("./cloud-native.cjs").checkNativeCloud({page, context, native, token, origin, expectText});
     // Cancel with the original proof, as a client must after a lost exchange
     // response. The completed registration is revoked in the same transaction.
     const cancellation = await native.request.post(origin + "/v1/vpn/pairings/cancel", {data: {proof}});
@@ -369,6 +371,8 @@ async function check(browser) {
     "Entitlement refresh must preserve the displayed secret link");
   assert.equal(linkIssuances, 2);
   await confirmVpnNode(context, 1);
+  await checkBotVpn({page, context, user, message, webhook, fixtureRequest,
+                    expectText, returnToAccount, confirmVpnNode});
 
   const rubOffers = await page.locator("#rub-offer option").evaluateAll(options =>
     options.map(option => ({id: option.value, label: option.textContent})));

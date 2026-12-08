@@ -6,18 +6,22 @@ MAX_NEW_TICKETS_PER_DAY = 5
 
 def create(store: Store, telegram_id: int, category: str, description: str, now: int) -> int | None:
     with store.transaction(write=True) as db:
-        recent = db.execute(
-            "SELECT count(*) FROM support_tickets WHERE telegram_id = ? AND created_at > ?",
-            (telegram_id, now - DAY),
-        ).fetchone()[0]
-        if recent >= MAX_NEW_TICKETS_PER_DAY:
-            return None
-        ticket = db.execute(
-            """INSERT INTO support_tickets (telegram_id, category, description, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (telegram_id, category, description, now, now),
-        )
-        return ticket.lastrowid
+        return create_in_transaction(db, telegram_id, category, description, now)
+
+
+def create_in_transaction(db, telegram_id: int, category: str, description: str, now: int) -> int | None:
+    recent = db.execute(
+        "SELECT count(*) FROM support_tickets WHERE telegram_id = ? AND created_at > ?",
+        (telegram_id, now - DAY),
+    ).fetchone()[0]
+    if recent >= MAX_NEW_TICKETS_PER_DAY:
+        return None
+    ticket = db.execute(
+        """INSERT INTO support_tickets (telegram_id, category, description, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (telegram_id, category, description, now, now),
+    )
+    return ticket.lastrowid
 
 
 def list_owned(db, telegram_id: int):

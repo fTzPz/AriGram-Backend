@@ -213,6 +213,27 @@ CREATE TABLE IF NOT EXISTS vpn_access_credentials (
     PRIMARY KEY (device_id, node_id)
 );
 
+-- A separate native Cloud capability, explicitly approved in the owner's browser.
+-- Canceled requests are short-lived tombstones; no plaintext bearer or code is stored.
+CREATE TABLE IF NOT EXISTS cloud_native_access (
+    id TEXT PRIMARY KEY,
+    token_digest TEXT NOT NULL UNIQUE,
+    device_id TEXT REFERENCES vpn_access_devices(id) ON DELETE CASCADE,
+    native_token_digest TEXT,
+    code_digest TEXT UNIQUE,
+    peer_digest TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'active', 'canceled')),
+    created_at INTEGER NOT NULL,
+    approved_at INTEGER,
+    expires_at INTEGER NOT NULL,
+    CHECK (state = 'canceled' OR (device_id IS NOT NULL AND native_token_digest IS NOT NULL)),
+    CHECK (state != 'pending' OR code_digest IS NOT NULL),
+    CHECK (state != 'active' OR approved_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cloud_native_one_active ON cloud_native_access(device_id) WHERE state = 'active';
+CREATE INDEX IF NOT EXISTS cloud_native_expiry ON cloud_native_access(expires_at);
+CREATE INDEX IF NOT EXISTS cloud_native_peer ON cloud_native_access(peer_digest);
+
 CREATE TABLE IF NOT EXISTS vpn_access_leases (
     node_id TEXT PRIMARY KEY,
     lease_id TEXT NOT NULL,
@@ -222,4 +243,64 @@ CREATE TABLE IF NOT EXISTS vpn_access_leases (
     ack_at INTEGER,
     ack_expires_at INTEGER,
     ack_ready INTEGER NOT NULL DEFAULT 0 CHECK (ack_ready IN (0, 1))
+);
+
+-- Separate test Stars product: buying VPN never grants AriGram Premium.
+CREATE TABLE IF NOT EXISTS vpn_purchase_orders (
+    payload TEXT PRIMARY KEY,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    offer_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    price_xtr INTEGER NOT NULL CHECK (price_xtr BETWEEN 1 AND 10000),
+    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 365),
+    profile_limit INTEGER NOT NULL CHECK (profile_limit BETWEEN 1 AND 32),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    checkout_query TEXT UNIQUE,
+    checkout_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS vpn_purchase_owner ON vpn_purchase_orders (telegram_id, created_at);
+
+CREATE TABLE IF NOT EXISTS vpn_purchase_payments (
+    charge_id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL UNIQUE REFERENCES vpn_purchase_orders(payload),
+    occurred_at INTEGER NOT NULL,
+    refunded_at INTEGER,
+    starts_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL CHECK (expires_at > starts_at)
+);
+
+-- Webhook local effects and responses are durable before calling Telegram.
+-- No subscription credentials, bearer tokens or private keys belong here.
+CREATE TABLE IF NOT EXISTS bot_updates (
+    bot_id TEXT NOT NULL,
+    update_id INTEGER NOT NULL,
+    event_digest TEXT NOT NULL,
+    telegram_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    responses TEXT NOT NULL,
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    delivery_token TEXT,
+    delivery_until INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (bot_id, update_id)
+);
+CREATE INDEX IF NOT EXISTS bot_updates_expiry ON bot_updates (created_at);
+
+CREATE TABLE IF NOT EXISTS bot_actions (
+    digest TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    arguments TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    result TEXT
+);
+CREATE INDEX IF NOT EXISTS bot_action_expiry ON bot_actions (expires_at);
+
+CREATE TABLE IF NOT EXISTS bot_conversations (
+    bot_id TEXT NOT NULL,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, telegram_id)
 );

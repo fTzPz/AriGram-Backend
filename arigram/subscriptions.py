@@ -44,19 +44,28 @@ def trial_window(db, user_id: int) -> dict | None:
 
 
 def start_trial(store: Store, user_id: int, founder_id: int | None, now: int) -> None:
+    with store.transaction(write=True) as db:
+        start_trial_in_transaction(db, user_id, founder_id, now)
+
+
+def start_trial_in_transaction(db, user_id: int, founder_id: int | None, now: int) -> None:
     if user_id == founder_id:
         raise TrialUnavailable
-    with store.transaction(write=True) as db:
-        trial = trial_window(db, user_id)
-        if trial and trial["expires_at"] > now:
-            return  # A retry returns the original window and never extends it.
-        if trial or _premium_expiry(db, user_id) > now:
-            raise TrialUnavailable
-        db.execute("INSERT INTO premium_trials (telegram_id, started_at, expires_at) VALUES (?, ?, ?)",
-                   (user_id, now, now + TRIAL_TERM_DAYS * DAY))
+    trial = trial_window(db, user_id)
+    if trial and trial["expires_at"] > now:
+        return  # A retry returns the original window and never extends it.
+    if trial or _premium_expiry(db, user_id) > now:
+        raise TrialUnavailable
+    db.execute("INSERT INTO premium_trials (telegram_id, started_at, expires_at) VALUES (?, ?, ?)",
+               (user_id, now, now + TRIAL_TERM_DAYS * DAY))
 
 
 def status(store: Store, user_id: int, founder_id: int | None, now: int, *, include_trial: bool = True) -> dict:
+    with store.transaction() as db:
+        return status_in_transaction(db, user_id, founder_id, now, include_trial=include_trial)
+
+
+def status_in_transaction(db, user_id: int, founder_id: int | None, now: int, *, include_trial: bool = True) -> dict:
     if user_id == founder_id:
         return {
             "role": "FOUNDER",
@@ -66,9 +75,8 @@ def status(store: Store, user_id: int, founder_id: int | None, now: int, *, incl
             "expires_at": None,
             "all_arigram_features": True,
         }
-    with store.transaction() as db:
-        premium_expiry = _premium_expiry(db, user_id)
-        trial = trial_window(db, user_id) if include_trial else None
+    premium_expiry = _premium_expiry(db, user_id)
+    trial = trial_window(db, user_id) if include_trial else None
     trial_expiry = trial["expires_at"] if trial else 0
     expiry = max(premium_expiry, trial_expiry)
     active = expiry > now
@@ -88,13 +96,17 @@ def status(store: Store, user_id: int, founder_id: int | None, now: int, *, incl
 
 
 def create_order(store: Store, user_id: int, price: int, now: int) -> str:
-    payload = secrets.token_urlsafe(24)
     with store.transaction(write=True) as db:
-        db.execute(
-            """INSERT INTO orders (payload, telegram_id, price_xtr, duration_days, expires_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (payload, user_id, price, PREMIUM_TERM_DAYS, now + 1800),
-        )
+        return create_order_in_transaction(db, user_id, price, now)
+
+
+def create_order_in_transaction(db, user_id: int, price: int, now: int) -> str:
+    payload = secrets.token_urlsafe(24)
+    db.execute(
+        """INSERT INTO orders (payload, telegram_id, price_xtr, duration_days, expires_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (payload, user_id, price, PREMIUM_TERM_DAYS, now + 1800),
+    )
     return payload
 
 
@@ -111,22 +123,30 @@ def authorize_checkout(
     store: Store, user_id: int, payload: str, price: int, currency: str, query_id: str, now: int
 ) -> bool:
     with store.transaction(write=True) as db:
-        try:
-            order = match_order(db, user_id, payload, price, currency)
-        except OrderMismatch:
-            return False
-        if order["expires_at"] <= now:
-            return False
-        if order["checkout_query"] is not None:
-            return order["checkout_query"] == query_id
-        try:
-            db.execute(
-                "UPDATE orders SET checkout_query = ?, checkout_at = ? WHERE payload = ?",
-                (query_id, now, payload),
-            )
-        except sqlite3.IntegrityError:
-            return False
-        return True
+        return authorize_checkout_in_transaction(db, user_id, payload, price, currency, query_id, now)
+
+
+def authorize_checkout_in_transaction(db, user_id, payload, price, currency, query_id, now) -> bool:
+    try:
+        order = match_order(db, user_id, payload, price, currency)
+    except OrderMismatch:
+        return False
+    if order["expires_at"] <= now or db.execute(
+        "SELECT 1 FROM payments WHERE payload = ?", (payload,),
+    ).fetchone() or db.execute(
+        "SELECT 1 FROM vpn_purchase_orders WHERE checkout_query = ?", (query_id,),
+    ).fetchone():
+        return False
+    if order["checkout_query"] is not None:
+        return order["checkout_query"] == query_id
+    try:
+        db.execute(
+            "UPDATE orders SET checkout_query = ?, checkout_at = ? WHERE payload = ?",
+            (query_id, now, payload),
+        )
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
 def record_payment(
@@ -137,6 +157,8 @@ def record_payment(
         order = match_order(db, user_id, payload, price, currency)
         if order["checkout_at"] is None or occurred_at < order["checkout_at"] - 30:
             raise OrderMismatch("The order has no eligible checkout")
+        if db.execute("SELECT 1 FROM vpn_purchase_payments WHERE charge_id = ?", (charge_id,)).fetchone():
+            raise OrderMismatch("Charge belongs to another product")
         existing = db.execute(
             "SELECT * FROM payments WHERE charge_id = ? OR payload = ?",
             (charge_id, payload),

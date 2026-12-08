@@ -1,0 +1,17 @@
+[
+  {"command":"start","description":"Меню AriGram"},
+  {"command":"account","description":"Аккаунт, Premium и оплаченные периоды VPN"},
+  {"command":"vpn","description":"Профили VPN и состояние узлов"},
+  {"command":"vpnplans","description":"Тестовые тарифы AriVPN и ручное продление"},
+  {"command":"plans","description":"Тестовые тарифы AriGram Premium и VPN"},
+  {"command":"history","description":"История тестовых платежей"},
+  {"command":"paysupport","description":"Помощь с тестовой оплатой"},
+  {"command":"refund","description":"Обращение по возврату"},
+  {"command":"support","description":"Обращение в поддержку AriGram"},
+  {"command":"tickets","description":"Мои обращения и ответы поддержки"},
+  {"command":"cancel","description":"Отменить ввод обращения"},
+  {"command":"features","description":"Cloud, Privacy, AI, поиск и другие функции"},
+  {"command":"downloads","description":"Клиенты Android и Windows"},
+  {"command":"terms","description":"Условия тестовой среды"},
+  {"command":"help","description":"Помощь и меню"}
+]

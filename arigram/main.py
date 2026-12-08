@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from arigram import (
     ari_ai, control, guard, notes, promotions, releases, rub_payments, support, vpn_access, vpn_pairing, vpn_profiles,
 )
-from arigram import cloud, deployment, rub_offers
+from arigram import cloud, cloud_native, deployment, rub_offers, vpn_billing
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.config import https_origin
@@ -116,9 +116,13 @@ def create_app() -> FastAPI:
     if totp and not re.fullmatch(r"[A-Z2-7]{32}", totp):
         raise ValueError("Control requires a random 160-bit base32 TOTP secret")
     test_token = os.getenv("ARIGRAM_TEST_BOT_TOKEN")
+    vpn_test_offers = vpn_billing.load_offers(os.getenv("ARIVPN_TEST_OFFERS_JSON"))
+    if vpn_test_offers and not test_token:
+        raise ValueError("VPN Stars test offers require the test bot")
     bot = TestBot(
         test_token, os.environ["ARIGRAM_TEST_WEBHOOK_SECRET"],
         int(os.environ["ARIGRAM_TEST_30_DAY_PRICE_XTR"]), founder_id,
+        vpn=managed_vpn, offers=vpn_test_offers, origin=os.getenv("ARIGRAM_PUBLIC_ORIGIN"),
     ) if test_token else None
     shop_id = os.getenv("ARIGRAM_YOOKASSA_TEST_SHOP_ID")
     yookassa = rub_payments.YooKassa(
@@ -374,6 +378,78 @@ def create_app() -> FastAPI:
     @app.delete("/v1/cloud/settings")
     def delete_cloud(revision: Annotated[int, Field(ge=0, le=2**53 - 2)], request: Request):
         return cloud.delete(store, session(request)["telegram_id"], revision, int(time.time()))
+
+    @app.exception_handler(cloud_native.InvalidAccess)
+    async def cloud_native_invalid_access(_request: Request, _error: cloud_native.InvalidAccess):
+        return JSONResponse({"detail": "Cloud authorization is invalid or expired"}, status_code=401)
+
+    @app.exception_handler(cloud_native.InvalidRequest)
+    async def cloud_native_invalid_request(_request: Request, _error: cloud_native.InvalidRequest):
+        return JSONResponse({"detail": "Cloud request is invalid, expired or belongs to another account"}, status_code=404)
+
+    @app.exception_handler(cloud_native.LimitReached)
+    async def cloud_native_limit(_request: Request, _error: cloud_native.LimitReached):
+        return JSONResponse({"detail": "Too many recent Cloud requests"}, status_code=429,
+                            headers={"Retry-After": str(cloud_native.REQUEST_TTL)})
+
+    @app.exception_handler(cloud_native.DuplicateToken)
+    async def cloud_native_duplicate(_request: Request, _error: cloud_native.DuplicateToken):
+        return JSONResponse({"detail": "Generate a fresh Cloud credential"}, status_code=409)
+
+    def cloud_bearer(request: Request) -> str:
+        return cloud_native.bearer(request.headers.get("authorization", ""))
+
+    @app.post("/v1/cloud/native/requests")
+    def cloud_native_start(body: cloud_native.Start, request: Request):
+        managed_vpn.require_configured()
+        result = cloud_native.start(store, cloud_bearer(request), body,
+                                    request.client.host if request.client else "", int(time.time()), managed_vpn.origin)
+        return JSONResponse(result, status_code=200 if result["state"] == "active" else 201)
+
+    @app.post("/v1/cloud/native/requests/inspect")
+    def cloud_native_inspect(body: cloud_native.Inspect, request: Request):
+        return cloud_native.inspect(store, body.code, session(request)["telegram_id"], int(time.time()))
+
+    @app.post("/v1/cloud/native/requests/approve", status_code=204)
+    def cloud_native_approve(body: cloud_native.Approval, request: Request):
+        try:
+            cloud_native.approve(store, body, session(request)["telegram_id"], int(time.time()))
+        except cloud.ConsentRequired:
+            raise HTTPException(422, "Explicit consent to this Cloud grant is required") from None
+        return Response(status_code=204)
+
+    @app.get("/v1/cloud/native/access")
+    def cloud_native_status(request: Request):
+        result = cloud_native.status(store, cloud_bearer(request), int(time.time()))
+        return JSONResponse(result, status_code=200 if result["state"] == "active" else 202)
+
+    @app.delete("/v1/cloud/native/access", status_code=202)
+    def cloud_native_revoke(request: Request):
+        cloud_native.revoke(store, cloud_bearer(request), request.client.host if request.client else "", int(time.time()))
+        return {"state": "revoked"}
+
+    @app.get("/v1/cloud/native/settings")
+    def cloud_native_settings(request: Request):
+        result = cloud_native.read(store, cloud_bearer(request), int(time.time()))
+        return {**result, "available_node_ids": sorted(set(catalog.nodes) | set(managed_vpn.nodes))}
+
+    @app.put("/v1/cloud/native/settings")
+    def cloud_native_save(body: cloud.Save, request: Request):
+        if set(body.preferences.favorite_node_ids) - (set(catalog.nodes) | set(managed_vpn.nodes)):
+            raise HTTPException(422, "Choose favorite nodes from the configured AriVPN catalog")
+        try:
+            return cloud_native.save(store, cloud_bearer(request), body, int(time.time()))
+        except cloud.ConsentRequired:
+            raise HTTPException(422, "Cloud synchronization requires explicit consent") from None
+
+    @app.get("/v1/cloud/native/grants")
+    def cloud_native_grants(request: Request):
+        return cloud_native.list_grants(store, session(request)["telegram_id"], int(time.time()))
+
+    @app.post("/v1/cloud/native/grants/{grant_id}/revoke", status_code=204)
+    def cloud_native_revoke_owned(grant_id: cloud_native.GrantId, request: Request):
+        cloud_native.revoke_owned(store, grant_id, session(request)["telegram_id"], int(time.time()))
+        return Response(status_code=204)
 
     @app.get("/v1/notes")
     def personal_notes(request: Request):
@@ -701,6 +777,7 @@ def create_app() -> FastAPI:
                 "SELECT * FROM rub_orders WHERE telegram_id = ? ORDER BY rowid", (user,),
             ).fetchall()
             tickets = support.list_owned(db, user)
+            vpn_orders = vpn_billing.history(db, user, int(time.time()), limit=-1)
             personal = notes.list_owned(db, user)
             cloud_preferences = cloud.read(db, user)
             vpn_devices = db.execute(
@@ -723,6 +800,7 @@ def create_app() -> FastAPI:
             "account_created_at": profile["created_at"],
             "premium_trial": trial,
             "test_payments": [dict(row) for row in records],
+            "vpn_test_orders": vpn_orders,
             "yookassa_test_orders": [rub_payments.order_view(order) for order in rub_orders],
             "promotion_redemptions": [dict(row) for row in codes],
             "support_tickets": tickets,
@@ -815,6 +893,11 @@ def create_app() -> FastAPI:
                    FROM rub_orders WHERE status = 'succeeded' AND shop_id = ?""",
                 (yookassa.shop_id if yookassa else None,),
             ).fetchone()
+            vpn_ledger = db.execute(
+                """SELECT COUNT(*) AS payments, COUNT(p.refunded_at) AS refunds,
+                          COALESCE(SUM(CASE WHEN p.refunded_at IS NULL THEN o.price_xtr END), 0) AS unrefunded_xtr
+                   FROM vpn_purchase_payments p JOIN vpn_purchase_orders o ON p.payload = o.payload"""
+            ).fetchone()
             open_tickets = db.execute(
                 "SELECT COUNT(*) FROM support_tickets WHERE status = 'OPEN'",
             ).fetchone()[0]
@@ -822,8 +905,25 @@ def create_app() -> FastAPI:
             "verified_accounts": users,
             "telegram_test_ledger": dict(ledger),
             "rub_test_ledger": dict(rub_ledger),
+            "vpn_test_ledger": dict(vpn_ledger),
             "open_tickets": open_tickets,
         }
+
+    @app.get("/v1/vpn/purchases")
+    def vpn_purchases(request: Request):
+        user = session(request)["telegram_id"]
+        now = int(time.time())
+        with store.transaction(write=True) as db:
+            try:
+                ready = managed_vpn.purchase_ready(db, now)
+            except vpn_access.Unavailable:
+                ready = False
+            return {"environment": "telegram_test", "configured": bool(bot and vpn_test_offers),
+                    "checkout_ready": bool(bot and vpn_test_offers and ready and user != founder_id),
+                    "offers": [offer.model_dump() for offer in vpn_test_offers],
+                    "entitlement": vpn_billing.entitlement(db, user, now),
+                    "application": managed_vpn.purchase_state(db, user, now),
+                    "orders": vpn_billing.history(db, user, now)}
 
     @app.post("/v1/bot/test/webhook")
     async def webhook(request: Request):

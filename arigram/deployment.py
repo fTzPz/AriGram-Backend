@@ -14,7 +14,7 @@ import uuid
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from arigram import releases, rub_offers
+from arigram import releases, rub_offers, vpn_billing
 from arigram.bot import TestBot
 from arigram.catalog import Catalog
 from arigram.config import https_origin
@@ -91,6 +91,14 @@ def configuration(environ=None) -> dict:
             errors.append("stars_test_configuration_invalid")
     elif any(env.get(name) for name in ("ARIGRAM_TEST_WEBHOOK_SECRET", "ARIGRAM_TEST_30_DAY_PRICE_XTR")):
         errors.append("stars_test_configuration_incomplete")
+    vpn_test_offer_count = 0
+    try:
+        offers = vpn_billing.load_offers(env.get("ARIVPN_TEST_OFFERS_JSON"))
+        vpn_test_offer_count = len(offers)
+        if offers and not available["stars_test"]:
+            errors.append("vpn_stars_test_configuration_incomplete")
+    except ValueError:
+        errors.append("vpn_stars_test_offers_invalid")
     if env.get("ARIGRAM_YOOKASSA_TEST_SHOP_ID"):
         try:
             YooKassa(env["ARIGRAM_YOOKASSA_TEST_SHOP_ID"], env.get("ARIGRAM_YOOKASSA_TEST_SECRET", ""),
@@ -138,7 +146,8 @@ def configuration(environ=None) -> dict:
     errors.extend(f"required_{name}_unconfigured" for name in required if name in available and not available[name])
     return {"mode": mode, "configuration_valid": not errors, "errors": sorted(set(errors)),
             "required_capabilities": required, "configured_capabilities": available,
-            "configured_vpn_nodes": configured_nodes, "payments_mode": "test_only"}
+            "configured_vpn_nodes": configured_nodes, "configured_vpn_test_offers": vpn_test_offer_count,
+            "payments_mode": "test_only"}
 
 
 def require_startup_configuration(environ=None) -> dict:

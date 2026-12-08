@@ -67,8 +67,12 @@ def restore_candidate(source: Path, destination: Path) -> None:
             # A restored copy is not allowed to revive old web authentication,
             # in-flight approvals or a node ACK from the time of the snapshot.
             for table in ("sessions", "login_challenges", "oidc_challenges", "vpn_pairings",
-                          "vpn_pairing_outcomes", "vpn_access_leases", "vpn_health"):
+                          "vpn_pairing_outcomes", "vpn_access_leases", "vpn_health",
+                          "cloud_native_access", "bot_actions", "bot_conversations"):
                 db.execute(f"DELETE FROM {table}")
+            # Keep consumed webhook IDs so restoring a recent command cannot
+            # create another invoice/ticket. Drop stale outgoing replies and leases.
+            db.execute("UPDATE bot_updates SET responses='[]', sent_count=0, delivery_token=NULL, delivery_until=0")
             # A backup cannot prove that the owner still consents to syncing it.
             # Keep their recoverable document, require consent again, and reject
             # writes that were prepared against the snapshot's old revision.
