@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/app.css">
   <script defer src="/tools.js"></script>
   <script defer src="/vpn.js"></script>
+  <script defer src="/cloud.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -21,6 +22,7 @@
       <a href="#moderation-panel">AriModeration</a>
       <a href="#ai-panel" id="ai-nav" hidden>AriAI</a>
       <a href="#privacy-panel" data-account-link hidden>AriPrivacy</a>
+      <a href="#cloud-panel" data-account-link hidden>AriGram Cloud</a>
       <a href="#vpn-access-panel" data-account-link hidden>AriVPN</a>
       <a href="#pay-panel" data-account-link hidden>AriGram Pay</a>
       <a href="#support" data-account-link hidden>Поддержка</a>
@@ -33,6 +35,47 @@
       <button id="refresh-sessions" type="button">Проверить активные сеансы AriGram</button>
       <button id="revoke-sessions" type="button">Завершить другие сессии AriGram</button>
       <p id="privacy-status" role="status"></p>
+    </section>
+    <section id="cloud-panel" hidden aria-labelledby="cloud-title">
+      <h2 id="cloud-title">AriGram Cloud</h2>
+      <p>Синхронизация настроек кабинета между вашими устройствами. Изменения вида можно посмотреть до сохранения.</p>
+      <p>Сохраняются тема, размер текста, плотность интерфейса и избранные узлы. Пароли, ключи VPN, ссылки подписки и сообщения сюда не передаются. Приложения Android и Windows пока не применяют эти настройки автоматически.</p>
+      <form id="cloud-form">
+        <fieldset id="cloud-fields" disabled>
+          <label for="cloud-theme">Тема</label>
+          <select id="cloud-theme" name="theme">
+            <option value="system">Как в системе</option><option value="light">Светлая</option>
+            <option value="dark" selected>Тёмная</option><option value="amoled">AMOLED</option>
+          </select>
+          <label for="cloud-accent">Цвет акцента</label>
+          <select id="cloud-accent" name="accent">
+            <option value="violet">Фиолетовый</option><option value="blue">Синий</option>
+            <option value="teal">Бирюзовый</option><option value="rose">Розовый</option>
+          </select>
+          <label for="cloud-text-size">Размер текста</label>
+          <select id="cloud-text-size" name="text_size">
+            <option value="normal">Обычный</option><option value="large">Крупный</option>
+            <option value="larger">Очень крупный</option>
+          </select>
+          <label><input id="cloud-compact" name="compact" type="checkbox"> Компактный интерфейс</label>
+          <label><input id="cloud-reduce-motion" name="reduce_motion" type="checkbox"> Уменьшить движение</label>
+          <label for="cloud-favorites">Избранные узлы AriVPN</label>
+          <select id="cloud-favorites" name="favorites" multiple size="4" aria-describedby="cloud-nodes-help"></select>
+          <small id="cloud-nodes-help">Избранное не меняет права доступа и не подтверждает подключение.</small>
+          <label><input id="cloud-consent" name="consent" type="checkbox" required> Разрешаю синхронизировать эти настройки через сервер AriGram.</label>
+          <button id="cloud-save" type="submit">Сохранить в Cloud</button>
+        </fieldset>
+      </form>
+      <button id="cloud-refresh" type="button">Получить изменения Cloud</button>
+      <button id="cloud-pause" type="button" disabled>Приостановить синхронизацию</button>
+      <button id="cloud-delete" type="button" disabled>Удалить настройки из Cloud</button>
+      <a href="/v1/privacy/export">Экспорт моих данных и настроек</a>
+      <div id="cloud-conflict" hidden>
+        <p>Есть другая версия. Ваш черновик остаётся в форме.</p>
+        <button id="cloud-use-server" type="button">Принять версию Cloud</button>
+        <button id="cloud-use-draft" type="button">Сохранить мой вариант</button>
+      </div>
+      <p id="cloud-status" role="status" aria-live="polite"></p>
     </section>
     <section id="vpn-access-panel" hidden aria-labelledby="vpn-access-title">
       <h2 id="vpn-access-title">Подписка AriVPN</h2>

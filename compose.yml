@@ -4,6 +4,7 @@ services:
     env_file: .env
     environment:
       ARIGRAM_DB: /data/arigram.sqlite3
+      ARIGRAM_DEPLOYMENT_MODE: pilot
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -13,9 +14,9 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=7).close()"]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
       retries: 3
 volumes:
   arigram-data:

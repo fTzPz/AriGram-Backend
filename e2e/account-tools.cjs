@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const {checkCloud} = require("./cloud.cjs");
 
 async function screenshot(page, selector, name) {
   if (!process.env.ARIGRAM_E2E_EVIDENCE) return;
@@ -45,6 +46,7 @@ async function checkAccountTools({browser, page, context, browserContext, signIn
     await signIn(peer);
     await expectText(peer, "#status", "AriGram FREE");
     await expectText(peer, "#notes-list", title);
+    await checkCloud({page, peer, context, peerContext, origin, expectText, exportAccount});
     await peer.locator("#notes-list button").click();
     const changed = "Версия, сохранённая на втором устройстве.";
     await peer.locator("#note-body").fill(changed);

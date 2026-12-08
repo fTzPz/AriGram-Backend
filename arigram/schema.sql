@@ -146,6 +146,15 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     PRIMARY KEY (day, telegram_id)
 );
 
+CREATE TABLE IF NOT EXISTS cloud_preferences (
+    telegram_id INTEGER PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    document TEXT,
+    updated_at INTEGER NOT NULL,
+    CHECK (enabled = 0 OR document IS NOT NULL)
+);
+
 -- Managed VLESS access is separate from the existing WireGuard catalog.
 CREATE TABLE IF NOT EXISTS vpn_access_devices (
     id TEXT PRIMARY KEY,

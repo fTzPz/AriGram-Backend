@@ -1,8 +1,11 @@
 import hashlib
+import os
 import secrets
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
+
+from arigram.schema import initialize
 
 
 LOGIN_CHALLENGE_TTL = 300
@@ -15,15 +18,29 @@ def digest(value: str) -> str:
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.is_symlink():
+            raise ValueError("The AriGram database must not be a symbolic link")
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(descriptor)
         self.path = path
-        with self.transaction() as db:
-            db.executescript(Path(__file__).with_name("schema.sql").read_text())
+        with closing(self.connect()) as db:
+            initialize(db)
+
+    def connect(self):
+        # A missing production database is an error, never a new empty service.
+        db = sqlite3.connect(self.path.resolve(strict=True).as_uri() + "?mode=rw",
+                             uri=True, isolation_level=None, timeout=5)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        return db
 
     @contextmanager
     def transaction(self, *, write: bool = False):
-        db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
+        db = self.connect()
         try:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db

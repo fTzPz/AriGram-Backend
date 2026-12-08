@@ -1,5 +1,9 @@
-.env
-.git
-.venv
-data
-tests
+# Only runtime sources enter the Docker build context.
+*
+!Dockerfile
+!requirements.txt
+!arigram/
+!arigram/*.py
+!arigram/schema.sql
+!arigram/assets/
+!arigram/assets/**

@@ -22,6 +22,7 @@ jobs:
       - run: node --check arigram/assets/app.js
       - run: node --check arigram/assets/tools.js
       - run: node --check arigram/assets/vpn.js
+      - run: node --check arigram/assets/cloud.js
       - run: node --check e2e/flow.cjs
       - uses: actions/setup-go@v7
         with:

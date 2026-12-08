@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 from typing import Annotated, Literal
@@ -16,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from arigram import (
     ari_ai, control, guard, notes, promotions, releases, rub_payments, support, vpn_access, vpn_pairing, vpn_profiles,
 )
-from arigram import rub_offers
+from arigram import cloud, deployment, rub_offers
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.config import https_origin
@@ -85,7 +86,14 @@ async def webhook_body(request: Request) -> bytearray:
 
 
 def create_app() -> FastAPI:
-    store = Store(Path(os.getenv("ARIGRAM_DB", "data/arigram.sqlite3")))
+    deployment_configuration = deployment.require_startup_configuration()
+    database_path = Path(os.getenv("ARIGRAM_DB", "data/arigram.sqlite3"))
+    if (deployment_configuration["mode"] == "pilot" and database_path.exists()
+            and not deployment.database_permissions(database_path)):
+        raise ValueError("AriGram deployment database permissions are unsafe")
+    store = Store(database_path)
+    if deployment_configuration["mode"] == "pilot" and not deployment.database_permissions(store.path):
+        raise ValueError("AriGram deployment database permissions are unsafe")
     founder_setting = os.getenv("ARIGRAM_FOUNDER_TELEGRAM_ID")
     founder_id = telegram_id(int(founder_setting)) if founder_setting else None
     client_id = os.getenv("ARIGRAM_TELEGRAM_CLIENT_ID")
@@ -101,6 +109,9 @@ def create_app() -> FastAPI:
         store, os.getenv("ARIGRAM_VPN_ACCESS_NODES"), os.getenv("ARIGRAM_VPN_CREDENTIAL_KEY"),
         os.getenv("ARIGRAM_PUBLIC_ORIGIN"), founder_id,
     )
+    if deployment_configuration["mode"] == "pilot":
+        with store.transaction() as db:
+            deployment.verify_credentials(db, os.getenv("ARIGRAM_VPN_CREDENTIAL_KEY"))
     totp = os.getenv("ARIGRAM_CONTROL_TOTP_SECRET")
     if totp and not re.fullmatch(r"[A-Z2-7]{32}", totp):
         raise ValueError("Control requires a random 160-bit base32 TOTP secret")
@@ -194,6 +205,10 @@ def create_app() -> FastAPI:
     def vpn_javascript():
         return FileResponse(ASSETS / "vpn.js", media_type="text/javascript")
 
+    @app.get("/cloud.js")
+    def cloud_javascript():
+        return FileResponse(ASSETS / "cloud.js", media_type="text/javascript")
+
     @app.get("/v1/tools")
     def tool_configuration():
         return {
@@ -204,9 +219,17 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
-        with store.transaction() as db:
-            db.execute("SELECT 1").fetchone()
+        try:
+            with store.transaction() as db:
+                db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+        except (OSError, sqlite3.Error):
+            return JSONResponse({"ok": False}, status_code=503)
         return {"ok": True}
+
+    @app.get("/ready")
+    def readiness():
+        ready = deployment.live_readiness(store, deployment_configuration, managed_vpn.nodes)
+        return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
 
     @app.post("/v1/login/challenge")
     def challenge(response: Response):
@@ -321,6 +344,36 @@ def create_app() -> FastAPI:
         except TrialUnavailable:
             raise HTTPException(409, "AriGram Premium trial is unavailable for this account") from None
         return status(store, user_id, founder_id, now)
+
+    @app.exception_handler(cloud.Conflict)
+    async def cloud_conflict(_request: Request, _error: cloud.Conflict):
+        return JSONResponse({"detail": "Cloud preferences changed on another device"}, status_code=409)
+
+    @app.get("/v1/cloud/settings")
+    def cloud_settings(request: Request):
+        user_id = session(request)["telegram_id"]
+        with store.transaction() as db:
+            result = cloud.read(db, user_id)
+        # Node IDs are preferences, never credentials or a grant of VPN access.
+        return {**result, "available_node_ids": sorted(set(catalog.nodes) | set(managed_vpn.nodes))}
+
+    @app.put("/v1/cloud/settings")
+    def save_cloud(body: cloud.Save, request: Request):
+        user_id = session(request)["telegram_id"]
+        if set(body.preferences.favorite_node_ids) - (set(catalog.nodes) | set(managed_vpn.nodes)):
+            raise HTTPException(422, "Choose favorite nodes from the configured AriVPN catalog")
+        try:
+            return cloud.save(store, user_id, body, int(time.time()))
+        except cloud.ConsentRequired:
+            raise HTTPException(422, "Cloud synchronization requires explicit consent") from None
+
+    @app.post("/v1/cloud/settings/pause")
+    def pause_cloud(body: cloud.Pause, request: Request):
+        return cloud.pause(store, session(request)["telegram_id"], body.revision, int(time.time()))
+
+    @app.delete("/v1/cloud/settings")
+    def delete_cloud(revision: Annotated[int, Field(ge=0, le=2**53 - 2)], request: Request):
+        return cloud.delete(store, session(request)["telegram_id"], revision, int(time.time()))
 
     @app.get("/v1/notes")
     def personal_notes(request: Request):
@@ -437,6 +490,8 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_failed(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/v1/cloud/"):
+            return JSONResponse({"detail": "Invalid AriGram Cloud preferences"}, status_code=422)
         if request.url.path.startswith("/v1/vpn/pairings"):
             return JSONResponse({"detail": "Invalid AriVPN pairing request"}, status_code=422)
         return await request_validation_exception_handler(request, error)
@@ -647,6 +702,7 @@ def create_app() -> FastAPI:
             ).fetchall()
             tickets = support.list_owned(db, user)
             personal = notes.list_owned(db, user)
+            cloud_preferences = cloud.read(db, user)
             vpn_devices = db.execute(
                 """SELECT d.id, d.name, d.platform, d.created_at, d.revoked_at,
                           s.expires_at AS subscription_expires_at
@@ -671,6 +727,7 @@ def create_app() -> FastAPI:
             "promotion_redemptions": [dict(row) for row in codes],
             "support_tickets": tickets,
             "personal_notes": personal,
+            "cloud_preferences": cloud_preferences,
             "vpn_devices": [dict(row) for row in vpn_devices],
             "ai_daily_usage": [dict(row) for row in ai_usage],
         }, headers={"Content-Disposition": 'attachment; filename="arigram-data.json"'})

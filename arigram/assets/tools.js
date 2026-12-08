@@ -318,6 +318,7 @@ async function showStarsHistory() {
 function showAccountTools() {
   for (const id of ["notes-panel", "privacy-panel", "pay-panel"]) tool(id).hidden = false;
   showVpnAccount();
+  window.AriCloud.show();
   document.querySelectorAll("[data-account-link]").forEach(link => { link.hidden = false; });
   tool("guard-message-form").hidden = false;
   void refreshSessionOverview();

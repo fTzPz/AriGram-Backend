@@ -481,7 +481,9 @@ async function check(browser) {
   const launch = {args: [
     "--no-proxy-server", "--no-sandbox",
   ]};
-  if (process.env.CHROMIUM_MODULE) {
+  if (process.env.ARIGRAM_E2E_CHROMIUM) {
+    launch.executablePath = process.env.ARIGRAM_E2E_CHROMIUM;
+  } else if (process.env.CHROMIUM_MODULE) {
     const pkg = require(process.env.CHROMIUM_MODULE);
     const binary = pkg.default ?? pkg;
     launch.executablePath = await binary.executablePath();
