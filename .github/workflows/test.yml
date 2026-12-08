@@ -16,6 +16,13 @@ jobs:
       - run: node --check arigram/assets/app.js
       - run: node --check arigram/assets/tools.js
       - run: node --check e2e/flow.cjs
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: vpn/smoke/go.sum
+      - name: Test WireGuard, tunnel DNS and HTTPS over loopback
+        working-directory: vpn/smoke
+        run: go test -v ./...
   browser:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
