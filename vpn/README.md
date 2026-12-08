@@ -44,3 +44,19 @@ go run . -profile /secure/arivpn-test.conf \
 Проверяйте установку командами `systemctl list-timers arivpn-health.timer` и `journalctl -u arivpn-health.service`. Для ротации запишите новый хеш в каталог Backend и повторно примените роль с новым токеном на узле. Для снятия узла с эксплуатации отключите `arivpn-health.timer` и удалите запись из каталога, чтобы старый токен больше не принимался. Скрипт также можно запустить вручную с `ARIGRAM_BACKEND_URL`, `ARIVPN_NODE_ID`, `ARIVPN_HEALTH_TOKEN`, `ARIVPN_INTERFACE` и `ARIVPN_PORT` в защищённом окружении.
 
 Отчёт состоит из времени, состояния локального интерфейса и нагрузки системы по минутному load average на ядро. Скрипт использует защищённое HTTPS-соединение с Backend. Измерение доступности из мобильной сети проводится отдельно.
+
+Для действующего `wg-quick@ari0` используйте отдельный playbook
+`report_existing_wireguard.yml`. В приватном inventory внесите узел в группу
+`arivpn_health_only` и задайте целочисленный `arivpn_port` и параметры
+`arivpn_health`. После внешней проверки туннеля и добавления записи с
+digest токена в каталог проверьте ровно один узел:
+
+```bash
+ansible-playbook -i /secure/arivpn-inventory.yml vpn/report_existing_wireguard.yml --limit fr-001 --check
+ansible-playbook -i /secure/arivpn-inventory.yml vpn/report_existing_wireguard.yml --limit fr-001
+```
+
+Первый запуск проверяет активную службу, порт, интерфейс, IPv4 forwarding
+и HTTPS Backend. Второй устанавливает только скрипт отчётности и его systemd
+таймер. Чтобы остановить публикацию отчётов, отключите `arivpn-health.timer`.
+Игнорирование последнего отчёта после истечения его TTL проверяется в каталоге.
