@@ -1,0 +1,1872 @@
+{
+  "schema_version": 1,
+  "kind": "arivpn_non_deployable_fleet_plan",
+  "as_of": "2026-12-08",
+  "notice": "Planning slots only. Not a live inventory or subscription; no IP addresses, credentials or provider orders. City is a target, not a confirmed datacenter.",
+  "target_nodes": 180,
+  "target_aggregate_verified_mbps": 10000,
+  "stage_targets": [
+    1,
+    2,
+    8,
+    30,
+    80,
+    180
+  ],
+  "pilot_budget_rub_per_month": 5000,
+  "stage_approval_required": true,
+  "mobile_and_wifi_measurement_labels": [
+    "t2_mobile",
+    "mts_mobile",
+    "megafon_mobile",
+    "beeline_mobile",
+    "other_mobile",
+    "wifi"
+  ],
+  "target_counts": {
+    "regions": {
+      "Europe": 120,
+      "Russia_CIS": 24,
+      "North_America": 22,
+      "Asia": 14
+    },
+    "countries": {
+      "DE": 16,
+      "FI": 12,
+      "NL": 14,
+      "SE": 10,
+      "PL": 10,
+      "LV": 8,
+      "IT": 10,
+      "FR": 8,
+      "EE": 8,
+      "GB": 8,
+      "NO": 4,
+      "CH": 4,
+      "ES": 4,
+      "BE": 2,
+      "IE": 2,
+      "RU": 16,
+      "KZ": 6,
+      "BY": 2,
+      "US": 16,
+      "CA": 6,
+      "SG": 8,
+      "HK": 6
+    },
+    "capacity_classes": {
+      "ultra": 18,
+      "standard": 162
+    },
+    "stage_additions": {
+      "1": 1,
+      "2": 1,
+      "8": 6,
+      "30": 22,
+      "80": 50,
+      "180": 100
+    }
+  },
+  "slots": [
+    {
+      "slot_id": "arinode-de-001",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 1
+    },
+    {
+      "slot_id": "arinode-fi-001",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 2
+    },
+    {
+      "slot_id": "arinode-nl-001",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-se-001",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-pl-001",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-lv-001",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-it-001",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-fr-001",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 8
+    },
+    {
+      "slot_id": "arinode-de-002",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-nl-002",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-fi-002",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-se-002",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-pl-002",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-it-002",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-ee-001",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-lv-002",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-fr-002",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-gb-001",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-no-001",
+      "region": "Europe",
+      "country": "NO",
+      "target_city": "Oslo",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-ch-001",
+      "region": "Europe",
+      "country": "CH",
+      "target_city": "Zurich",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-es-001",
+      "region": "Europe",
+      "country": "ES",
+      "target_city": "Madrid",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-be-001",
+      "region": "Europe",
+      "country": "BE",
+      "target_city": "Brussels",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-ie-001",
+      "region": "Europe",
+      "country": "IE",
+      "target_city": "Dublin",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-ru-001",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-kz-001",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Almaty",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-by-001",
+      "region": "Russia_CIS",
+      "country": "BY",
+      "target_city": "Minsk",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-us-001",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Ashburn",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-ca-001",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Toronto",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-sg-001",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-hk-001",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 30
+    },
+    {
+      "slot_id": "arinode-de-003",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-nl-003",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fi-003",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-se-003",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-pl-003",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-it-003",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ee-002",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-lv-003",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fr-003",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-gb-002",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-no-002",
+      "region": "Europe",
+      "country": "NO",
+      "target_city": "Oslo",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ch-002",
+      "region": "Europe",
+      "country": "CH",
+      "target_city": "Zurich",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-es-002",
+      "region": "Europe",
+      "country": "ES",
+      "target_city": "Madrid",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-be-002",
+      "region": "Europe",
+      "country": "BE",
+      "target_city": "Brussels",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ie-002",
+      "region": "Europe",
+      "country": "IE",
+      "target_city": "Dublin",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ru-002",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-kz-002",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Almaty",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-by-002",
+      "region": "Russia_CIS",
+      "country": "BY",
+      "target_city": "Minsk",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-us-002",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Ashburn",
+      "target_capacity_class": "ultra",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ca-002",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Toronto",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-sg-002",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-hk-002",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-de-004",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-nl-004",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fi-004",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-se-004",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-pl-004",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-it-004",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ee-003",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-lv-004",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fr-004",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-gb-003",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-no-003",
+      "region": "Europe",
+      "country": "NO",
+      "target_city": "Oslo",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ch-003",
+      "region": "Europe",
+      "country": "CH",
+      "target_city": "Zurich",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-es-003",
+      "region": "Europe",
+      "country": "ES",
+      "target_city": "Madrid",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ru-003",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-kz-003",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Almaty",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-us-003",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Ashburn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ca-003",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Toronto",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-sg-003",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-hk-003",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-de-005",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-nl-005",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fi-005",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-se-005",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-pl-005",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-it-005",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-ee-004",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-lv-005",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-fr-005",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 80
+    },
+    {
+      "slot_id": "arinode-gb-004",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-no-004",
+      "region": "Europe",
+      "country": "NO",
+      "target_city": "Oslo",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ch-004",
+      "region": "Europe",
+      "country": "CH",
+      "target_city": "Zurich",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-es-004",
+      "region": "Europe",
+      "country": "ES",
+      "target_city": "Madrid",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-004",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-kz-004",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Almaty",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-004",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Ashburn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ca-004",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Toronto",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-sg-004",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-hk-004",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-006",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-006",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-006",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-se-006",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-pl-006",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-it-006",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ee-005",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-lv-006",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fr-006",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-gb-005",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-005",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-kz-005",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Astana",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-005",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Ashburn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ca-005",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Montreal",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-sg-005",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-hk-005",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-007",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-007",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-007",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-se-007",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-pl-007",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-it-007",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ee-006",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-lv-007",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fr-007",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-gb-006",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-006",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-kz-006",
+      "region": "Russia_CIS",
+      "country": "KZ",
+      "target_city": "Astana",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-006",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Atlanta",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ca-006",
+      "region": "North_America",
+      "country": "CA",
+      "target_city": "Montreal",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-sg-006",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-hk-006",
+      "region": "Asia",
+      "country": "HK",
+      "target_city": "Hong Kong",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-008",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-008",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-008",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-se-008",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-pl-008",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-it-008",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ee-007",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-lv-008",
+      "region": "Europe",
+      "country": "LV",
+      "target_city": "Riga",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fr-008",
+      "region": "Europe",
+      "country": "FR",
+      "target_city": "Paris",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-gb-007",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-007",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-007",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Atlanta",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-sg-007",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-009",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-009",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-009",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-se-009",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-pl-009",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-it-009",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ee-008",
+      "region": "Europe",
+      "country": "EE",
+      "target_city": "Tallinn",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-gb-008",
+      "region": "Europe",
+      "country": "GB",
+      "target_city": "London",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-008",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-008",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Atlanta",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-sg-008",
+      "region": "Asia",
+      "country": "SG",
+      "target_city": "Singapore",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-010",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Frankfurt",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-010",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-010",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-se-010",
+      "region": "Europe",
+      "country": "SE",
+      "target_city": "Stockholm",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-pl-010",
+      "region": "Europe",
+      "country": "PL",
+      "target_city": "Warsaw",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-it-010",
+      "region": "Europe",
+      "country": "IT",
+      "target_city": "Milan",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-009",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-009",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Atlanta",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-011",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-011",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-011",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-010",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Moscow",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-010",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Denver",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-012",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-012",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-fi-012",
+      "region": "Europe",
+      "country": "FI",
+      "target_city": "Helsinki",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-011",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Saint Petersburg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-011",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Denver",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-013",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-013",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-012",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Saint Petersburg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-012",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Denver",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-014",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-nl-014",
+      "region": "Europe",
+      "country": "NL",
+      "target_city": "Amsterdam",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-013",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Saint Petersburg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-013",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Chicago",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-015",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-014",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Yekaterinburg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-014",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Chicago",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-de-016",
+      "region": "Europe",
+      "country": "DE",
+      "target_city": "Nuremberg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-015",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Yekaterinburg",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-015",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Chicago",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-ru-016",
+      "region": "Russia_CIS",
+      "country": "RU",
+      "target_city": "Khabarovsk",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    },
+    {
+      "slot_id": "arinode-us-016",
+      "region": "North_America",
+      "country": "US",
+      "target_city": "Chicago",
+      "target_capacity_class": "standard",
+      "state": "planned",
+      "catalog_eligible": false,
+      "stage_target": 180
+    }
+  ]
+}
