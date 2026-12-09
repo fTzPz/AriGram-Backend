@@ -2,8 +2,21 @@
 import re
 import unicodedata
 
+REQUEST = (
+    r"\b(?:send|share|enter|provide|tell me|paste|пришли\w*|отправ\w*|введ\w*|"
+    r"сообщ\w*|назови\w*|перешли\w*|продикту\w*|встав\w*)\s+"
+    r"(?:(?:me|us|your|the|нам|мне|свой|ваш)\s+){0,3}"
+)
+CREDENTIAL = (
+    r"(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|"
+    r"session token|токен\s+сессии|(?:login|verification|2fa|sms|otp|"
+    r"one[- ]time)\s+code|(?:одноразов\w+\s+)?код\s+(?:"
+    r"из\s+(?:смс|sms|уведомления|telegram|телеграма)|"
+    r"подтверждения|авторизации|для\s+входа|входа)|одноразов\w+\s+код)\b"
+)
+
 RULES = (
-    ("CREDENTIAL_REQUEST", r"(?:send|share|enter|provide|tell me|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови)\s+(?:me\s+|your\s+|нам\s+|мне\s+|свой\s+|ваш\s+){0,2}(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|код\s+(?:из\s+смс|подтверждения|входа)|(?:login|verification|2fa|sms)\s+code|session token|токен\s+сессии)"),
+    ("CREDENTIAL_REQUEST", REQUEST + CREDENTIAL),
     ("GIVEAWAY", r"\b(?:mr\.?\s*beast|мистер\s*бист|nitro|telegram\s+premium|розыгрыш\w*|giveaway|приз\w*|reward|prize|выиграл\w*|you\s+won)\b"),
     ("CLAIM_ACTION", r"\b(?:claim|redeem|забер\w*|получ\w*|активиру\w*|подтверд\w*)\b"),
     ("PAYMENT_REQUEST", r"\b(?:pay\s+(?:a\s+)?(?:fee|tax|deposit)|upfront\s+(?:fee|payment)|оплат\w*\s+(?:комисси\w*|налог\w*|депозит\w*)|предоплат\w*)\b"),

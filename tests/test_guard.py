@@ -21,6 +21,21 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(set(result["signals"]), {"GIVEAWAY_CLAIM", "PAYMENT_REQUEST", "URGENCY"})
         self.assertFalse(result["conclusive"])
 
+    def test_one_time_code_requests(self):
+        for text in ("Перешли мне одноразовый код", "Продиктуй код для входа",
+                     "Вставьте код авторизации", "Paste the one-time code",
+                     "Поддержка просит: сообщите нам код из уведомления"):
+            with self.subTest(text=text):
+                result = inspect_message(text)
+                self.assertEqual(result["level"], "HIGH")
+                self.assertIn("CREDENTIAL_REQUEST", result["signals"])
+
+    def test_neutral_code_mentions(self):
+        for text in ("Одноразовый код действует пять минут.", "Отправь мне код проекта.",
+                     "Введённый код верен.", "Send the source code", "They resend your password reset email"):
+            with self.subTest(text=text):
+                self.assertNotIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
     def test_executable_and_qr(self):
         self.assertIn("EXECUTABLE_REQUEST", inspect_message("Скачай игру test.exe")["signals"])
         self.assertIn("QR_LOGIN", inspect_message("Scan this QR code to login")["signals"])
