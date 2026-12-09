@@ -16,12 +16,12 @@ CREDENTIAL = (
     r"(?:cvv2?|cvc2?)(?:[- ]код)?|card\s+security\s+code|код\s+безопасности\s+карты)\b"
 )
 REMOTE_ACCESS = (
-    r"\\b(?:download|install|open|start|run|launch|скача\\w*|установ\\w*|открой\\w*|запусти\\w*)\\s+"
-    r"(?:(?:the|app|application|приложение|программу)\\s+){0,3}"
-    r"(?:anydesk|teamviewer|rustdesk|анидеск|тимвьювер|растдеск)\\b"
-    r"|\\b(?:grant|give|allow|provide|предостав\\w*|разреш\\w*|открой\\w*)\\s+"
-    r"(?:(?:me|us|your|the|нам|мне|свой|ваш)\\s+){0,3}"
-    r"(?:remote\\s+access|удал[её]нн\\w*\\s+доступ)\\b"
+    r"\b(?:download|install|open|start|run|launch|скача\w*|установ\w*|открой\w*|запусти\w*)\s+"
+    r"(?:(?:the|app|application|приложение|программу)\s+){0,3}"
+    r"(?:anydesk|teamviewer|rustdesk|анидеск|тимвьювер|растдеск)\b"
+    r"|\b(?:grant|give|allow|provide|предостав\w*|разреш\w*|открой\w*)\s+"
+    r"(?:(?:me|us|your|the|нам|мне|свой|ваш)\s+){0,3}"
+    r"(?:remote\s+access|удал[её]нн\w*\s+доступ)\b"
 )
 # Only an immediately preceding explicit prohibition suppresses that one match.
 # Other requests in the same message remain independently detectable.
