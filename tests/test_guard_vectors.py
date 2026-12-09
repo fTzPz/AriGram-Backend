@@ -28,10 +28,10 @@ class GuardVectorTests(unittest.TestCase):
     def test_native_tsv_is_an_exact_mirror_of_json_contract(self):
         path = Path(__file__).resolve().parents[1] / "docs" / "ARISHIELD_TEST_VECTORS.tsv"
         rows = path.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(rows[0], "id\\texpected_level\\texpected_signals\\ttext")
+        self.assertEqual(rows[0], "id\texpected_level\texpected_signals\ttext")
         parsed = []
         for line in rows[1:]:
-            fields = line.split("\\t", 3)
+            fields = line.split("\t", 3)
             self.assertEqual(len(fields), 4)
             parsed.append({
                 "id": fields[0],
