@@ -10,7 +10,7 @@ REQUEST = (
 CREDENTIAL = (
     r"(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|"
     r"session token|discord token|токен\s+(?:сессии|discord)|(?:login|verification|2fa|sms|otp|"
-    r"one[- ]time)\s+code|(?:одноразов\w+\s+)?код\s+(?:"
+    r"one[- ]time)\s+code|otp|(?:одноразов\w+\s+)?код\s+(?:"
     r"из\s+(?:смс|sms|уведомления|telegram|телеграма)|"
     r"подтверждения|авторизации|для\s+входа|входа)|одноразов\w+\s+код|"
     r"(?:cvv2?|cvc2?)(?:[- ]код)?|card\s+security\s+code|код\s+безопасности\s+карты)\b"
