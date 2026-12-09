@@ -15,6 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from arigram.main import SESSION, create_app
+from arigram.network_checks import MAX_AGE, ORBIT_ACCEPT
 from arigram.store import Store, digest
 from arigram.subscriptions import authorize_checkout, create_order, record_payment
 from arigram.vpn_access import GRANT_SECONDS, LEASE_SECONDS
@@ -544,6 +545,27 @@ class ManagedVPNTests(unittest.TestCase):
         self.assertEqual(set(structured), {"version", "title", "expires_at", "servers"})
         self.assertEqual(structured["servers"][0]["uri"], uri)
         self.assertEqual(structured["servers"][0]["transport"], "vless_reality")
+        orbit = self.client.get(link["url"], params={"format": "arigram"}, headers={"Accept": ORBIT_ACCEPT}).json()
+        self.assertEqual(orbit["version"], 2)
+        self.assertEqual(orbit["servers"][0]["checks"], {})
+        self.assertEqual(orbit["servers"][0]["checks_until"], 0)
+        report = self.path.with_name("network-checks.json")
+        observation = {"node_id": "free-eu", "revision": lease["configuration_digest"], "network": "wifi",
+                       "scenario": "youtube", "observed_at": self.now - 1, "passed": True}
+        report.write_text(json.dumps([
+            observation,
+            {**observation, "network": "t2_mobile", "scenario": "gaming", "observed_at": self.now - MAX_AGE},
+            {**observation, "network": "t2_mobile", "scenario": "fast", "revision": "0" * 64},
+            {**observation, "network": "mts_mobile"},
+            {**observation, "network": "mts_mobile", "observed_at": self.now, "passed": False},
+        ]))
+        checked = self.client_for(USER, self.new_app(ARIVPN_NETWORK_CHECKS_FILE=str(report)))
+        qualified = checked.get(link["url"], params={"format": "arigram"}, headers={"Accept": ORBIT_ACCEPT})
+        self.assertEqual(qualified.status_code, 200)
+        self.assertEqual(qualified.json()["servers"][0]["checks"], {"wifi": ["youtube"]})
+        self.assertEqual(qualified.json()["servers"][0]["checks_until"], self.now - 1 + MAX_AGE)
+        self.assertEqual(checked.get(link["url"], params={"format": "arigram"}).json(), structured)
+        self.assertEqual(checked.get(link["url"], headers={"Accept": ORBIT_ACCEPT}).text, result.text)
         self.assertEqual(self.client.get(link["url"], params={"format": "html"}).status_code, 422)
         self.assertEqual(self.client.get("/v1/vpn/devices").json()["devices"][0]["state"], "ready")
 

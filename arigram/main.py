@@ -25,6 +25,7 @@ from arigram.identity import (
     OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
     TelegramCodeFlow, TelegramIdentity, telegram_id,
 )
+from arigram.network_checks import NetworkChecks, wants_orbit
 from arigram.request_security import RequestSecurityMiddleware, origin_key
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, TrialUnavailable, start_trial, status, trial_window
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
         store, os.getenv("ARIGRAM_VPN_ACCESS_NODES"), os.getenv("ARIGRAM_VPN_CREDENTIAL_KEY"),
         os.getenv("ARIGRAM_PUBLIC_ORIGIN"), founder_id,
     )
+    network_checks = NetworkChecks(os.getenv("ARIVPN_NETWORK_CHECKS_FILE"))
     if deployment_configuration["mode"] == "pilot":
         with store.transaction() as db:
             deployment.verify_credentials(db, os.getenv("ARIGRAM_VPN_CREDENTIAL_KEY"))
@@ -628,7 +630,9 @@ def create_app() -> FastAPI:
 
     @app.get("/v1/vpn/native/subscription")
     def vpn_native_subscription(request: Request):
-        return managed_vpn.native_subscription(native_token(request), int(time.time()))
+        now = int(time.time())
+        profile = managed_vpn.native_subscription(native_token(request), now)
+        return network_checks.manifest(profile, managed_vpn.nodes, now) if wants_orbit(request.headers.get("accept", "")) else profile
 
     @app.delete("/v1/vpn/native/subscription", status_code=202)
     def vpn_native_logout(request: Request):
@@ -655,10 +659,13 @@ def create_app() -> FastAPI:
         return managed_vpn.revoke_device(session(request)["telegram_id"], device_id, int(time.time()))
 
     @app.get("/v1/vpn/sub/{token}")
-    def vpn_subscription_download(token: str, format: Literal["vless", "arigram"] = "vless"):
-        profile = managed_vpn.subscription(token, int(time.time()))
+    def vpn_subscription_download(request: Request, token: str, format: Literal["vless", "arigram"] = "vless"):
+        now = int(time.time())
+        profile = managed_vpn.subscription(token, now)
         headers = {"profile-title": "base64:QXJpVlBO", "profile-update-interval": "1"}
         if format == "arigram":
+            if wants_orbit(request.headers.get("accept", "")):
+                profile = network_checks.manifest(profile, managed_vpn.nodes, now)
             return JSONResponse(profile, headers=headers)
         return Response(vpn_profiles.subscription_text(profile["servers"]), media_type="text/plain", headers=headers)
 

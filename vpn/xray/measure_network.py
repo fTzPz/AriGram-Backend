@@ -23,7 +23,7 @@ except ImportError:
     from probe import probe  # type: ignore[no-redef]
 
 
-NETWORKS = ("t2_mobile", "mts_mobile", "megafon_mobile", "beeline_mobile", "other_mobile", "wifi")
+NETWORKS = ("t2_mobile", "mts_mobile", "megafon_mobile", "beeline_mobile", "yota_mobile", "other_mobile", "wifi")
 MAX_NODES = 32
 MIN_SAMPLES = 3
 MAX_ATTEMPTS = 10
