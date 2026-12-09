@@ -53,3 +53,30 @@ class GuardTests(unittest.TestCase):
     def test_no_message_echo(self):
         result = inspect_message("send your password SECRET")
         self.assertNotIn("SECRET", repr(result))
+
+    def test_card_codes_and_discord_tokens(self):
+        for text in ("Send your CVV", "Сообщите код безопасности карты", "Пришли CVC2-код",
+                     "Provide your card security code", "Paste your Discord token", "Вставь токен Discord"):
+            with self.subTest(text=text):
+                self.assertEqual(inspect_message(text)["level"], "HIGH")
+                self.assertIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
+    def test_direct_prohibitions(self):
+        for text in ("Never send your password", "Don't share your CVV", "Do not paste your Discord token",
+                     "Не отправляйте код из смс", "Никогда не сообщайте код безопасности карты",
+                     "Don’t enter your login code"):
+            with self.subTest(text=text):
+                self.assertNotIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
+    def test_mixed_requests_still_detected(self):
+        for text in ("Never send your password. Send your CVV.",
+                     "Не сообщайте пароль, но пришлите код из смс.",
+                     "Don't forget to send your password", "Please share your password. Never send your CVV."):
+            with self.subTest(text=text):
+                self.assertIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
+    def test_neutral_card_and_token_mentions(self):
+        for text in ("CVV means card verification value.", "Никому не нужен ваш токен Discord.",
+                     "Код безопасности карты находится на карте.", "Send the Discord invite link"):
+            with self.subTest(text=text):
+                self.assertNotIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])

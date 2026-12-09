@@ -9,11 +9,15 @@ REQUEST = (
 )
 CREDENTIAL = (
     r"(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|"
-    r"session token|токен\s+сессии|(?:login|verification|2fa|sms|otp|"
+    r"session token|discord token|токен\s+(?:сессии|discord)|(?:login|verification|2fa|sms|otp|"
     r"one[- ]time)\s+code|(?:одноразов\w+\s+)?код\s+(?:"
     r"из\s+(?:смс|sms|уведомления|telegram|телеграма)|"
-    r"подтверждения|авторизации|для\s+входа|входа)|одноразов\w+\s+код)\b"
+    r"подтверждения|авторизации|для\s+входа|входа)|одноразов\w+\s+код|"
+    r"(?:cvv2?|cvc2?)(?:[- ]код)?|card\s+security\s+code|код\s+безопасности\s+карты)\b"
 )
+# Only an immediately preceding explicit prohibition suppresses that one match.
+# Other requests in the same message remain independently detectable.
+DIRECT_PROHIBITION = re.compile(r"\b(?:do\s+not|don['’]t|never|не|никогда\s+не)\s+$")
 
 RULES = (
     ("CREDENTIAL_REQUEST", REQUEST + CREDENTIAL),
@@ -33,7 +37,13 @@ def inspect_message(value: str) -> dict:
         raise ValueError("Provide 1 to 4000 characters")
     text = unicodedata.normalize("NFKC", value).casefold()
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-    found = {name for name, pattern in COMPILED if pattern.search(text)}
+    found = set()
+    for name, pattern in COMPILED:
+        for match in pattern.finditer(text):
+            if name == "CREDENTIAL_REQUEST" and DIRECT_PROHIBITION.search(text[max(0, match.start() - 48):match.start()]):
+                continue
+            found.add(name)
+            break
     signals = []
     if "GIVEAWAY" in found and "CLAIM_ACTION" in found:
         signals.append("GIVEAWAY_CLAIM")
