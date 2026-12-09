@@ -104,3 +104,8 @@ docker compose exec -T backend python -m arigram.maintenance verify /data/backup
 AriShield показывает количество остальных активных сеансов AriGram, завершает их после подтверждения и сохраняет текущий сеанс. Сеансы самого Telegram не затрагиваются.
 
 Проверки: `python -m unittest discover -s tests -v`, `node --check arigram/assets/app.js`, `node --check arigram/assets/tools.js`, а после установки Playwright — `bash e2e/run.sh`. Браузерные фикстуры покрывают отмену входа, повторный callback, проверку сообщения, сеансы, тестовые платежи и возвраты. Успех фикстур не заменяет проверку с настоящими аккаунтами и провайдерами.
+
+
+## AriShield security specification
+
+The threat register, existing AriGuard/AriShield source map, acceptance gates, and shared regression vectors are documented in [docs/ARISHIELD_SECURITY_SPEC.md](docs/ARISHIELD_SECURITY_SPEC.md). The future Discord companion uses the separate [AriCord porting matrix](docs/ARICORD_PORTING_MATRIX.md). Shared text-detector regression cases are executed by `tests/test_guard_vectors.py` from `docs/ARISHIELD_TEST_VECTORS.json`.

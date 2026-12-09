@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 REQUEST = (
-    r"\b(?:send|share|enter|provide|tell me|paste|пришли\w*|отправ\w*|введ\w*|"
+    r"\b(?:send|share|enter|provide|tell me|paste|forward|read out|пришли\w*|отправ\w*|введ\w*|"
     r"сообщ\w*|назови\w*|перешли\w*|продикту\w*|встав\w*)\s+"
     r"(?:(?:me|us|your|the|нам|мне|свой|ваш)\s+){0,3}"
 )
@@ -15,12 +15,21 @@ CREDENTIAL = (
     r"подтверждения|авторизации|для\s+входа|входа)|одноразов\w+\s+код|"
     r"(?:cvv2?|cvc2?)(?:[- ]код)?|card\s+security\s+code|код\s+безопасности\s+карты)\b"
 )
+REMOTE_ACCESS = (
+    r"\\b(?:download|install|open|start|run|launch|скача\\w*|установ\\w*|открой\\w*|запусти\\w*)\\s+"
+    r"(?:(?:the|app|application|приложение|программу)\\s+){0,3}"
+    r"(?:anydesk|teamviewer|rustdesk|анидеск|тимвьювер|растдеск)\\b"
+    r"|\\b(?:grant|give|allow|provide|предостав\\w*|разреш\\w*|открой\\w*)\\s+"
+    r"(?:(?:me|us|your|the|нам|мне|свой|ваш)\\s+){0,3}"
+    r"(?:remote\\s+access|удал[её]нн\\w*\\s+доступ)\\b"
+)
 # Only an immediately preceding explicit prohibition suppresses that one match.
 # Other requests in the same message remain independently detectable.
 DIRECT_PROHIBITION = re.compile(r"\b(?:do\s+not|don['’]t|never|не|никогда\s+не)\s+$")
 
 RULES = (
     ("CREDENTIAL_REQUEST", REQUEST + CREDENTIAL),
+    ("REMOTE_ACCESS_REQUEST", REMOTE_ACCESS),
     ("GIVEAWAY", r"\b(?:mr\.?\s*beast|мистер\s*бист|nitro|telegram\s+premium|розыгрыш\w*|giveaway|приз\w*|reward|prize|выиграл\w*|you\s+won)\b"),
     ("CLAIM_ACTION", r"\b(?:claim|redeem|забер\w*|получ\w*|активиру\w*|подтверд\w*)\b"),
     ("PAYMENT_REQUEST", r"\b(?:pay\s+(?:a\s+)?(?:fee|tax|deposit)|upfront\s+(?:fee|payment)|оплат\w*\s+(?:комисси\w*|налог\w*|депозит\w*)|предоплат\w*)\b"),
@@ -40,14 +49,14 @@ def inspect_message(value: str) -> dict:
     found = set()
     for name, pattern in COMPILED:
         for match in pattern.finditer(text):
-            if name == "CREDENTIAL_REQUEST" and DIRECT_PROHIBITION.search(text[max(0, match.start() - 48):match.start()]):
+            if name in {"CREDENTIAL_REQUEST", "REMOTE_ACCESS_REQUEST"} and DIRECT_PROHIBITION.search(text[max(0, match.start() - 48):match.start()]):
                 continue
             found.add(name)
             break
     signals = []
     if "GIVEAWAY" in found and "CLAIM_ACTION" in found:
         signals.append("GIVEAWAY_CLAIM")
-    for signal in ("CREDENTIAL_REQUEST", "PAYMENT_REQUEST", "URGENCY", "EXECUTABLE_REQUEST", "QR_LOGIN"):
+    for signal in ("CREDENTIAL_REQUEST", "PAYMENT_REQUEST", "URGENCY", "EXECUTABLE_REQUEST", "QR_LOGIN", "REMOTE_ACCESS_REQUEST"):
         if signal in found:
             signals.append(signal)
     strong = {"CREDENTIAL_REQUEST", "EXECUTABLE_REQUEST", "QR_LOGIN"}

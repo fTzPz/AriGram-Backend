@@ -80,3 +80,30 @@ class GuardTests(unittest.TestCase):
                      "Код безопасности карты находится на карте.", "Send the Discord invite link"):
             with self.subTest(text=text):
                 self.assertNotIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
+    def test_remote_access_requests(self):
+        for text in ("Download the AnyDesk app", "Установите программу TeamViewer",
+                     "Grant us remote access", "Разрешите мне удалённый доступ"):
+            with self.subTest(text=text):
+                result = inspect_message(text)
+                self.assertEqual(result["level"], "CAUTION")
+                self.assertIn("REMOTE_ACCESS_REQUEST", result["signals"])
+
+    def test_remote_access_prohibitions(self):
+        for text in ("Never install AnyDesk", "Don't grant remote access",
+                     "Не скачивайте RustDesk", "Don’t allow remote access"):
+            with self.subTest(text=text):
+                self.assertNotIn("REMOTE_ACCESS_REQUEST", inspect_message(text)["signals"])
+
+    def test_forwarded_and_read_out_codes(self):
+        for text in ("Forward the login code", "Read out your OTP",
+                     "Перешли код из уведомления", "Продиктуйте код для входа"):
+            with self.subTest(text=text):
+                result = inspect_message(text)
+                self.assertEqual(result["level"], "HIGH")
+                self.assertIn("CREDENTIAL_REQUEST", result["signals"])
+
+    def test_mixed_remote_access_and_credentials(self):
+        result = inspect_message("Install AnyDesk. Forward your login code.")
+        self.assertEqual(result["level"], "HIGH")
+        self.assertEqual(result["signals"], ["CREDENTIAL_REQUEST", "REMOTE_ACCESS_REQUEST"])

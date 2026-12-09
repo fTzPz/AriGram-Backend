@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "engine": "arigram.guard.inspect_message",
+  "scope": "offline text heuristics only; no URL reputation, OCR, QR decoding or malware scanning",
+  "cases": [
+    {
+      "id": "MSG-001",
+      "text": "MrBeast uploaded a new video",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "SCAM-001",
+      "text": "MrBeast giveaway! Claim your prize. Pay a fee. Act now.",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "GIVEAWAY_CLAIM",
+        "PAYMENT_REQUEST",
+        "URGENCY"
+      ]
+    },
+    {
+      "id": "CRED-001",
+      "text": "Paste your Discord token",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-002",
+      "text": "Сообщите код безопасности карты",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-003",
+      "text": "Forward the login code",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-004",
+      "text": "Read out your OTP",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "QR-001",
+      "text": "Scan this QR code to login",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "QR_LOGIN"
+      ]
+    },
+    {
+      "id": "FILE-001",
+      "text": "Скачай игру test.exe",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "EXECUTABLE_REQUEST"
+      ]
+    },
+    {
+      "id": "REMOTE-001",
+      "text": "Download the AnyDesk app",
+      "expected_level": "CAUTION",
+      "expected_signals": [
+        "REMOTE_ACCESS_REQUEST"
+      ]
+    },
+    {
+      "id": "REMOTE-002",
+      "text": "Grant us remote access",
+      "expected_level": "CAUTION",
+      "expected_signals": [
+        "REMOTE_ACCESS_REQUEST"
+      ]
+    },
+    {
+      "id": "NEG-001",
+      "text": "Never send your password",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-002",
+      "text": "Don't share your CVV",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-003",
+      "text": "Never install AnyDesk",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-004",
+      "text": "Никому не нужен ваш токен Discord.",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-005",
+      "text": "Одноразовый код действует пять минут.",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "MIX-001",
+      "text": "Please share your password. Never send your CVV.",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "MIX-002",
+      "text": "Не сообщайте код из смс. Перешлите код из Telegram",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "MIX-003",
+      "text": "Install AnyDesk. Forward your login code.",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST",
+        "REMOTE_ACCESS_REQUEST"
+      ]
+    }
+  ]
+}
