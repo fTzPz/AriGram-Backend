@@ -1,0 +1,19 @@
+id	expected_level	expected_signals	text
+MSG-001	NO_SIGNAL	-	MrBeast uploaded a new video
+SCAM-001	HIGH	GIVEAWAY_CLAIM,PAYMENT_REQUEST,URGENCY	MrBeast giveaway! Claim your prize. Pay a fee. Act now.
+CRED-001	HIGH	CREDENTIAL_REQUEST	Paste your Discord token
+CRED-002	HIGH	CREDENTIAL_REQUEST	Сообщите код безопасности карты
+CRED-003	HIGH	CREDENTIAL_REQUEST	Forward the login code
+CRED-004	HIGH	CREDENTIAL_REQUEST	Read out your OTP
+QR-001	HIGH	QR_LOGIN	Scan this QR code to login
+FILE-001	HIGH	EXECUTABLE_REQUEST	Скачай игру test.exe
+REMOTE-001	CAUTION	REMOTE_ACCESS_REQUEST	Download the AnyDesk app
+REMOTE-002	CAUTION	REMOTE_ACCESS_REQUEST	Grant us remote access
+NEG-001	NO_SIGNAL	-	Never send your password
+NEG-002	NO_SIGNAL	-	Don't share your CVV
+NEG-003	NO_SIGNAL	-	Never install AnyDesk
+NEG-004	NO_SIGNAL	-	Никому не нужен ваш токен Discord.
+NEG-005	NO_SIGNAL	-	Одноразовый код действует пять минут.
+MIX-001	HIGH	CREDENTIAL_REQUEST	Please share your password. Never send your CVV.
+MIX-002	HIGH	CREDENTIAL_REQUEST	Не сообщайте код из смс. Перешлите код из Telegram
+MIX-003	HIGH	CREDENTIAL_REQUEST,REMOTE_ACCESS_REQUEST	Install AnyDesk. Forward your login code.
