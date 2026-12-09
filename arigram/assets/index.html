@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AriGram</title>
   <link rel="stylesheet" href="/app.css">
-  <script defer src="https://oauth.telegram.org/js/telegram-login.js?6"></script>
+  <script defer src="/tools.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -14,12 +14,113 @@
     <p id="status" role="status"></p>
     <button id="login" hidden>Войти через Telegram</button>
     <button id="logout" hidden>Выйти</button>
-    <a id="export" href="/v1/privacy/export" hidden>Скачать мои данные AriGram</a>
-    <form id="redeem" hidden>
-      <label for="promo">Промокод AriGram</label>
-      <input id="promo" name="promo" autocomplete="off" maxlength="32" required>
-      <button>Активировать</button>
-    </form>
+    <nav id="tool-navigation" aria-label="Инструменты AriGram">
+      <a href="#notes-panel" data-account-link hidden>AriSearch и заметки</a>
+      <a href="#guard-panel">AriGuard</a>
+      <a href="#moderation-panel">AriModeration</a>
+      <a href="#ai-panel" id="ai-nav" hidden>AriAI</a>
+      <a href="#privacy-panel" data-account-link hidden>AriPrivacy</a>
+      <a href="#pay-panel" data-account-link hidden>AriGram Pay</a>
+      <a href="#support" data-account-link hidden>Поддержка</a>
+      <a href="#releases-panel">Обновления</a>
+    </nav>
+    <section id="privacy-panel" hidden>
+      <h2>AriPrivacy</h2>
+      <a id="export" href="/v1/privacy/export">Скачать мои данные AriGram</a>
+      <p id="session-overview" role="status"></p>
+      <button id="refresh-sessions" type="button">Проверить активные сеансы AriGram</button>
+      <button id="revoke-sessions" type="button">Завершить другие сессии AriGram</button>
+      <p id="privacy-status" role="status"></p>
+    </section>
+    <section id="pay-panel" hidden>
+      <h2>AriGram Pay</h2>
+      <a id="stars-bot" hidden>Открыть тестового бота AriGram Pay</a>
+      <h3>История тестовых платежей Stars</h3>
+      <p id="stars-status" role="status"></p>
+      <ul id="stars-list"></ul>
+      <section id="rub-checkout" hidden aria-labelledby="rub-title">
+        <h3 id="rub-title">AriGram Premium</h3>
+        <p id="rub-price"></p>
+        <p>Тестовая оплата через ЮKassa. Используйте тестовую карту «Мир» из документации ЮKassa.</p>
+        <button id="rub-pay" type="button">Перейти к тестовой оплате</button>
+        <button id="rub-refresh" type="button" hidden>Проверить оплату</button>
+        <p id="rub-status" role="status"></p>
+      </section>
+      <form id="redeem" hidden>
+        <label for="promo">Промокод AriGram</label>
+        <input id="promo" name="promo" autocomplete="off" maxlength="32" required>
+        <button>Активировать</button>
+      </form>
+    </section>
+    <section id="notes-panel" hidden>
+      <h2>AriSearch и заметки</h2>
+      <label for="notes-query">Поиск по моим заметкам</label>
+      <input id="notes-query" type="search" maxlength="160" autocomplete="off">
+      <button id="refresh-notes" type="button">Получить изменения</button>
+      <ul id="notes-list"></ul>
+      <form id="note-form">
+        <label for="note-title">Заголовок</label>
+        <input id="note-title" name="title" maxlength="120" required>
+        <label for="note-body">Моя заметка</label>
+        <textarea id="note-body" name="body" rows="5" maxlength="4000"></textarea>
+        <button id="save-note" type="submit">Сохранить</button>
+        <button id="clear-note" type="button" hidden>Новая заметка</button>
+        <button id="delete-note" type="button" hidden>Удалить заметку</button>
+      </form>
+      <p id="notes-status" role="status"></p>
+    </section>
+    <section id="guard-panel">
+      <h2>AriGuard</h2>
+      <form id="guard-form">
+        <label for="guard-url">Ссылка для проверки</label>
+        <input id="guard-url" name="url" type="text" inputmode="url" maxlength="2048" required>
+        <button>Проверить адрес</button>
+      </form>
+      <p id="guard-result" class="multiline" role="status"></p>
+      <form id="guard-message-form" hidden>
+        <label for="guard-message">Подозрительное сообщение (до 4000 символов)</label>
+        <textarea id="guard-message" name="text" rows="4" maxlength="4000" required></textarea>
+        <label><input type="checkbox" name="consent" required> Я разрешаю отправить этот текст на сервер AriGram для разовой проверки. Удалите личные данные и секреты перед отправкой.</label>
+        <button>Проверить сообщение</button>
+      </form>
+      <p id="guard-message-result" class="multiline" role="status"></p>
+    </section>
+    <section id="moderation-panel">
+      <h2>AriModeration</h2>
+      <form id="moderation-form">
+        <label for="moderation-rules">Слова и фразы из правил группы, по одному на строку</label>
+        <textarea id="moderation-rules" name="rules" rows="3" maxlength="1000"></textarea>
+        <label><input name="invites" type="checkbox"> Отмечать пригласительные ссылки</label>
+        <label for="moderation-text">Текст для проверки правил</label>
+        <textarea id="moderation-text" name="text" rows="3" maxlength="4000" required></textarea>
+        <button>Проверить по правилам</button>
+      </form>
+      <p id="moderation-result" class="multiline" role="status"></p>
+    </section>
+    <section id="ai-panel" hidden>
+      <h2>AriAI</h2>
+      <form id="ai-form">
+        <label for="ai-task">Задача</label>
+        <select id="ai-task" name="task">
+          <option value="draft">Развить идею</option>
+          <option value="rewrite">Отредактировать</option>
+          <option value="summarize">Кратко изложить</option>
+        </select>
+        <label for="ai-text">Мой текст или идея</label>
+        <textarea id="ai-text" name="text" rows="5" maxlength="4000" required></textarea>
+        <label><input name="own_text" type="checkbox" required>
+          Это мой текст, созданный вне Telegram. Разрешаю отправить его в OpenAI.
+        </label>
+        <button>Отправить в AriAI</button>
+      </form>
+      <p id="ai-status" role="status"></p>
+      <p id="ai-result" class="multiline"></p>
+    </section>
+    <section id="releases-panel">
+      <h2>Обновления AriGram</h2>
+      <p id="releases-status" role="status"></p>
+      <ul id="release-list"></ul>
+    </section>
     <form id="mfa" hidden>
       <label for="code">Код из приложения-аутентификатора</label>
       <input id="code" inputmode="numeric" name="code" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>

@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import time
@@ -10,21 +11,31 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from arigram import control, promotions, support
+from arigram import ari_ai, control, guard, notes, promotions, releases, rub_payments, support
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
-from arigram.identity import TelegramIdentity, telegram_id
-from arigram.store import Store
-from arigram.subscriptions import OrderMismatch, status
+from arigram.identity import REQUIRED_CLAIMS, LoginChallengeError, TelegramIdentity, telegram_id
+from arigram.store import LOGIN_CHALLENGE_TTL, Store
+from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, status
 
 SESSION = "__Host-ari_session"
 CHALLENGE = "__Host-ari_challenge"
 COOKIE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 ASSETS = Path(__file__).with_name("assets")
+LOGIN_LOG = logging.getLogger("uvicorn.error.arigram.login")
+
+
+def login_failure(status_code: int, detail: str, reason: str, diagnostic: str | None = None) -> HTTPException:
+    LOGIN_LOG.warning("Telegram sign-in rejected: %s", diagnostic or reason)
+    return HTTPException(status_code, detail, headers={"X-AriGram-Login-Result": reason})
 
 
 class Login(BaseModel):
     id_token: Annotated[str, StringConstraints(min_length=16, max_length=8192)]
+
+
+class GuardMessage(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
 class MFA(BaseModel):
@@ -53,6 +64,15 @@ class SupportReply(BaseModel):
     message: SupportMessage
 
 
+async def webhook_body(request: Request) -> bytearray:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            raise HTTPException(413)
+        body.extend(chunk)
+    return body
+
+
 def create_app() -> FastAPI:
     store = Store(Path(os.getenv("ARIGRAM_DB", "data/arigram.sqlite3")))
     founder_setting = os.getenv("ARIGRAM_FOUNDER_TELEGRAM_ID")
@@ -68,6 +88,22 @@ def create_app() -> FastAPI:
         test_token, os.environ["ARIGRAM_TEST_WEBHOOK_SECRET"],
         int(os.environ["ARIGRAM_TEST_30_DAY_PRICE_XTR"]), founder_id,
     ) if test_token else None
+    shop_id = os.getenv("ARIGRAM_YOOKASSA_TEST_SHOP_ID")
+    yookassa = rub_payments.YooKassa(
+        shop_id, os.environ["ARIGRAM_YOOKASSA_TEST_SECRET"],
+        os.environ["ARIGRAM_YOOKASSA_TEST_WEBHOOK_TOKEN"],
+        int(os.environ["ARIGRAM_YOOKASSA_TEST_30_DAY_PRICE_KOPECKS"]),
+        os.environ["ARIGRAM_PUBLIC_ORIGIN"],
+    ) if shop_id else None
+    pay_bot_name = os.getenv("ARIGRAM_PAY_TEST_BOT_USERNAME", "")
+    if pay_bot_name and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]", pay_bot_name):
+        raise ValueError("Invalid AriGram Pay test bot username")
+    release_list = releases.load(os.getenv("ARIGRAM_RELEASES_JSON"))
+    ai_key = os.getenv("ARIGRAM_OPENAI_API_KEY")
+    ai_model = os.getenv("ARIGRAM_AI_MODEL", "gpt-5.4-mini")
+    ai_daily_limit = int(os.getenv("ARIGRAM_AI_DAILY_LIMIT", "100"))
+    if ai_daily_limit < 1:
+        raise ValueError("AriAI daily limit must be positive")
 
     app = FastAPI(title="AriGram", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -124,6 +160,18 @@ def create_app() -> FastAPI:
     def stylesheet():
         return FileResponse(ASSETS / "app.css", media_type="text/css")
 
+    @app.get("/tools.js")
+    def tools_javascript():
+        return FileResponse(ASSETS / "tools.js", media_type="text/javascript")
+
+    @app.get("/v1/tools")
+    def tool_configuration():
+        return {
+            "ai_available": bool(ai_key),
+            "releases": release_list,
+            "test_stars_url": f"https://t.me/{pay_bot_name}" if bot and pay_bot_name else None,
+        }
+
     @app.get("/health")
     def health():
         with store.transaction() as db:
@@ -135,29 +183,37 @@ def create_app() -> FastAPI:
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
         nonce = store.create_nonce(int(time.time()))
-        set_cookie(response, CHALLENGE, nonce, 300)
-        return {"client_id": identity.client_id, "nonce": nonce}
+        set_cookie(response, CHALLENGE, nonce, LOGIN_CHALLENGE_TTL)
+        return {"client_id": identity.client_id, "nonce": nonce, "expires_in": LOGIN_CHALLENGE_TTL}
 
     @app.post("/v1/login/telegram")
     def login(payload: Login, request: Request, response: Response):
         if identity is None:
             raise HTTPException(503, "Telegram Login is unconfigured")
-        nonce = cookie(request, CHALLENGE)
+        nonce = request.cookies.get(CHALLENGE, "")
+        if not COOKIE_PATTERN.fullmatch(nonce):
+            raise login_failure(401, "Session or login challenge required", "challenge-cookie")
         try:
             user_id = identity.verify(payload.id_token, nonce)
         except jwt.PyJWKClientConnectionError:
-            raise HTTPException(503, "Telegram Login is temporarily unavailable") from None
-        except (jwt.PyJWTError, ValueError, TypeError):
-            raise HTTPException(401, "Telegram sign-in could not be verified") from None
+            raise login_failure(503, "Telegram Login is temporarily unavailable", "provider-keys") from None
+        except LoginChallengeError:
+            raise login_failure(401, "Telegram sign-in could not be verified", "challenge-mismatch") from None
+        except jwt.MissingRequiredClaimError as error:
+            reason = f"missing-{error.claim}" if error.claim in REQUIRED_CLAIMS else "missing-claim"
+            raise login_failure(401, "Telegram sign-in could not be verified", "token", reason) from None
+        except (jwt.PyJWTError, ValueError, TypeError) as error:
+            raise login_failure(401, "Telegram sign-in could not be verified", "token", type(error).__name__) from None
         now = int(time.time())
         token = store.sign_in(nonce, user_id, now)
         if token is None:
-            raise HTTPException(401, "Login challenge expired or already used")
+            raise login_failure(401, "Login challenge expired or already used", "challenge-expired")
         previous = request.cookies.get(SESSION, "")
         if COOKIE_PATTERN.fullmatch(previous):
             store.sign_out(previous)
         set_cookie(response, SESSION, token, 86400)
         response.delete_cookie(CHALLENGE, secure=True, httponly=True, samesite="strict")
+        LOGIN_LOG.info("Telegram sign-in confirmed")
         return status(store, user_id, founder_id, now)
 
     @app.post("/v1/logout")
@@ -170,6 +226,80 @@ def create_app() -> FastAPI:
     def subscription(request: Request):
         row = session(request)
         return status(store, row["telegram_id"], founder_id, int(time.time()))
+
+    @app.get("/v1/notes")
+    def personal_notes(request: Request):
+        user_id = session(request)["telegram_id"]
+        with store.transaction() as db:
+            return {"notes": notes.list_owned(db, user_id)}
+
+    @app.put("/v1/notes/{note_id}")
+    def save_note(note_id: notes.NoteId, note: notes.NoteInput, request: Request):
+        user_id = session(request)["telegram_id"]
+        try:
+            return notes.save(store, user_id, note_id, note, int(time.time()))
+        except notes.Conflict:
+            raise HTTPException(409, "Note changed on another device") from None
+        except notes.LimitReached:
+            raise HTTPException(422, "Maximum number of personal notes reached") from None
+        except notes.NotFound:
+            raise HTTPException(404, "Note not found") from None
+
+    @app.delete("/v1/notes/{note_id}", status_code=204)
+    def delete_note(
+        note_id: notes.NoteId, revision: Annotated[int, Field(ge=1, le=2**53 - 1)], request: Request,
+    ):
+        user_id = session(request)["telegram_id"]
+        try:
+            notes.delete(store, user_id, note_id, revision)
+        except notes.Conflict:
+            raise HTTPException(409, "Note changed on another device") from None
+
+    @app.get("/v1/privacy/sessions")
+    def privacy_sessions(request: Request):
+        result = store.session_summary(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return result
+
+    @app.delete("/v1/privacy/sessions/others")
+    def revoke_other_sessions(request: Request):
+        result = store.revoke_other_sessions(cookie(request, SESSION), int(time.time()))
+        if result is None:
+            raise HTTPException(401, "Session expired")
+        return {"revoked": result}
+
+    @app.post("/v1/ai/assist")
+    def assistant(prompt: ari_ai.AssistantInput, request: Request):
+        user_id = session(request)["telegram_id"]
+        if not prompt.own_text:
+            raise HTTPException(422, "Consent to process your own text is required")
+        if not ai_key:
+            raise HTTPException(503, "AriAI is unconfigured")
+        now = int(time.time())
+        account = status(store, user_id, founder_id, now)
+        user_limit = 3 if account["plan"] == "FREE" else 20
+        if not ari_ai.reserve(store, user_id, now, user_limit, ai_daily_limit):
+            raise HTTPException(429, "Daily AriAI allowance reached")
+        try:
+            return {"text": ari_ai.generate(ai_key, ai_model, prompt)}
+        except ari_ai.Unavailable:
+            raise HTTPException(503, "AriAI is temporarily unavailable") from None
+
+    @app.post("/v1/guard/message")
+    async def guard_message(request: Request):
+        session(request)
+        # Bound the body before parsing, and do not echo user-supplied content.
+        payload = bytearray()
+        async for chunk in request.stream():
+            if len(payload) + len(chunk) > 65536:
+                raise HTTPException(413, "Request too large")
+            payload.extend(chunk)
+        try:
+            body = GuardMessage.model_validate_json(payload)
+        except ValidationError:
+            raise HTTPException(422, "Provide 1 to 4000 characters") from None
+        return guard.inspect_message(body.text)
 
     @app.get("/v1/vpn/catalog")
     def vpn_catalog(request: Request, pool: Pool | None = None):
@@ -208,6 +338,62 @@ def create_app() -> FastAPI:
             ).fetchall()
         return {"environment": "TEST", "payments": [dict(item) for item in records]}
 
+    def rub_account(request: Request) -> int:
+        user_id = session(request)["telegram_id"]
+        if yookassa is None:
+            raise HTTPException(404)
+        if user_id == founder_id:
+            raise HTTPException(409, "Founder already has a lifetime subscription")
+        if request.method == "POST" and request.headers.get("origin", yookassa.origin) != yookassa.origin:
+            raise HTTPException(403, "Unexpected checkout origin")
+        return user_id
+
+    @app.get("/v1/payments/rub")
+    def rub_checkout_info(request: Request):
+        user_id = rub_account(request)
+        order = rub_payments.find_order(store, yookassa.shop_id, user_id)
+        return {
+            "environment": "TEST", "currency": "RUB",
+            "amount_kopecks": yookassa.price, "duration_days": PREMIUM_TERM_DAYS,
+            "latest_order": rub_payments.order_view(order) if order else None,
+        }
+
+    @app.post("/v1/payments/rub/checkout")
+    def rub_checkout(request: Request):
+        user_id = rub_account(request)
+        try:
+            return rub_payments.start(store, yookassa, user_id, int(time.time()))
+        except (rub_payments.ServiceUnavailable, OrderMismatch):
+            raise HTTPException(503, "YooKassa test checkout is unavailable") from None
+
+    @app.post("/v1/payments/rub/{order_id}/refresh")
+    def rub_checkout_refresh(order_id: rub_payments.OrderID, request: Request):
+        user_id = rub_account(request)
+        try:
+            order = rub_payments.refresh(store, yookassa, user_id, order_id)
+        except rub_payments.OrderNotFound:
+            raise HTTPException(404, "RUB order not found") from None
+        except (rub_payments.ServiceUnavailable, OrderMismatch):
+            raise HTTPException(503, "YooKassa test checkout is unavailable") from None
+        return {"order": order, "subscription": status(store, user_id, founder_id, int(time.time()))}
+
+    @app.post("/v1/payments/rub/webhook/{token}")
+    async def rub_webhook(token: str, request: Request):
+        if yookassa is None or not yookassa.verifies(token):
+            raise HTTPException(404)
+        body = await webhook_body(request)
+        try:
+            event = rub_payments.Event.model_validate_json(body)
+        except ValidationError:
+            raise HTTPException(400, "Invalid YooKassa notification") from None
+        try:
+            await run_in_threadpool(rub_payments.handle_event, store, yookassa, event)
+        except OrderMismatch:
+            raise HTTPException(409, "Unmatched YooKassa test event") from None
+        except rub_payments.ServiceUnavailable:
+            raise HTTPException(503, "YooKassa test API is temporarily unavailable") from None
+        return {"ok": True}
+
     @app.get("/v1/privacy/export")
     def export(request: Request):
         user = session(request)["telegram_id"]
@@ -220,7 +406,14 @@ def create_app() -> FastAPI:
                    WHERE o.telegram_id = ? ORDER BY p.occurred_at, p.charge_id""",
                 (user,),
             ).fetchall()
+            rub_orders = db.execute(
+                "SELECT * FROM rub_orders WHERE telegram_id = ? ORDER BY rowid", (user,),
+            ).fetchall()
             tickets = support.list_owned(db, user)
+            personal = notes.list_owned(db, user)
+            ai_usage = db.execute(
+                "SELECT day, calls FROM ai_usage WHERE telegram_id = ? ORDER BY day", (user,),
+            ).fetchall()
             codes = db.execute(
                 """SELECT r.occurred_at, p.duration_days
                    FROM redemptions r JOIN promotions p ON p.digest = r.promotion_digest
@@ -231,8 +424,11 @@ def create_app() -> FastAPI:
             "telegram_id": str(user),
             "account_created_at": profile["created_at"],
             "test_payments": [dict(row) for row in records],
+            "yookassa_test_orders": [rub_payments.order_view(order) for order in rub_orders],
             "promotion_redemptions": [dict(row) for row in codes],
             "support_tickets": tickets,
+            "personal_notes": personal,
+            "ai_daily_usage": [dict(row) for row in ai_usage],
         }, headers={"Content-Disposition": 'attachment; filename="arigram-data.json"'})
 
     @app.get("/v1/support/tickets")
@@ -312,7 +508,21 @@ def create_app() -> FastAPI:
                               AS unrefunded_xtr
                    FROM payments p JOIN orders o ON p.payload = o.payload"""
             ).fetchone()
-        return {"verified_accounts": users, "telegram_test_ledger": dict(ledger)}
+            rub_ledger = db.execute(
+                """SELECT COUNT(*) AS payments,
+                          COALESCE(SUM(price_kopecks - refunded_kopecks), 0) AS unrefunded_kopecks
+                   FROM rub_orders WHERE status = 'succeeded' AND shop_id = ?""",
+                (yookassa.shop_id if yookassa else None,),
+            ).fetchone()
+            open_tickets = db.execute(
+                "SELECT COUNT(*) FROM support_tickets WHERE status = 'OPEN'",
+            ).fetchone()[0]
+        return {
+            "verified_accounts": users,
+            "telegram_test_ledger": dict(ledger),
+            "rub_test_ledger": dict(rub_ledger),
+            "open_tickets": open_tickets,
+        }
 
     @app.post("/v1/bot/test/webhook")
     async def webhook(request: Request):
@@ -320,11 +530,7 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         if not bot.verifies(request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")):
             raise HTTPException(403)
-        body = bytearray()
-        async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > 65536:
-                raise HTTPException(413)
+        body = await webhook_body(request)
         try:
             event = Update.model_validate_json(body)
         except ValidationError:

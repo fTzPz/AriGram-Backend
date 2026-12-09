@@ -5,6 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
+LOGIN_CHALLENGE_TTL = 300
+
+
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
@@ -37,7 +40,7 @@ class Store:
         with self.transaction(write=True) as db:
             db.execute("DELETE FROM login_challenges WHERE expires_at <= ?", (now,))
             db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
-            db.execute("INSERT INTO login_challenges VALUES (?, ?)", (digest(nonce), now + 300))
+            db.execute("INSERT INTO login_challenges VALUES (?, ?)", (digest(nonce), now + LOGIN_CHALLENGE_TTL))
         return nonce
 
     def sign_in(self, nonce: str, user_id: int, now: int) -> str | None:
@@ -68,3 +71,33 @@ class Store:
     def sign_out(self, key: str):
         with self.transaction(write=True) as db:
             db.execute("DELETE FROM sessions WHERE digest = ?", (digest(key),))
+
+    def session_summary(self, key: str, now: int) -> dict | None:
+        current = digest(key)
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT telegram_id, expires_at, elevated_until FROM sessions WHERE digest = ? AND expires_at > ?",
+                (current, now),
+            ).fetchone()
+            if row is None:
+                return None
+            others = db.execute(
+                "SELECT COUNT(*) FROM sessions WHERE telegram_id = ? AND digest != ? AND expires_at > ?",
+                (row["telegram_id"], current, now),
+            ).fetchone()[0]
+            return {"other_sessions": others, "current_expires_at": row["expires_at"],
+                    "control_elevated": row["elevated_until"] > now}
+
+    def revoke_other_sessions(self, key: str, now: int) -> int | None:
+        current = digest(key)
+        with self.transaction(write=True) as db:
+            row = db.execute(
+                "SELECT telegram_id FROM sessions WHERE digest = ? AND expires_at > ?",
+                (current, now),
+            ).fetchone()
+            if row is None:
+                return None
+            return db.execute(
+                "DELETE FROM sessions WHERE telegram_id = ? AND digest != ?",
+                (row["telegram_id"], current),
+            ).rowcount

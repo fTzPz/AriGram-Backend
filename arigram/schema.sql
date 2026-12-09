@@ -51,6 +51,32 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS orders_owner ON orders (telegram_id);
 
+CREATE TABLE IF NOT EXISTS rub_orders (
+    id TEXT PRIMARY KEY,
+    shop_id TEXT NOT NULL,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id),
+    price_kopecks INTEGER NOT NULL CHECK (price_kopecks > 0),
+    duration_days INTEGER NOT NULL CHECK (duration_days > 0),
+    created_at INTEGER NOT NULL,
+    return_url TEXT NOT NULL,
+    provider_id TEXT,
+    status TEXT NOT NULL DEFAULT 'creating'
+        CHECK (status IN ('creating', 'pending', 'succeeded', 'canceled', 'expired')),
+    paid_at INTEGER,
+    refunded_kopecks INTEGER NOT NULL DEFAULT 0 CHECK (refunded_kopecks BETWEEN 0 AND price_kopecks),
+    UNIQUE (shop_id, provider_id)
+);
+CREATE INDEX IF NOT EXISTS rub_orders_owner ON rub_orders (telegram_id, shop_id);
+CREATE UNIQUE INDEX IF NOT EXISTS rub_open_order ON rub_orders (telegram_id, shop_id)
+    WHERE status IN ('creating', 'pending');
+
+CREATE TABLE IF NOT EXISTS rub_refunds (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES rub_orders(id),
+    amount_kopecks INTEGER NOT NULL CHECK (amount_kopecks > 0)
+);
+CREATE INDEX IF NOT EXISTS rub_refunds_order ON rub_refunds (order_id);
+
 CREATE TABLE IF NOT EXISTS promotions (
     digest TEXT PRIMARY KEY,
     duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 365),
@@ -84,4 +110,22 @@ CREATE TABLE IF NOT EXISTS vpn_health (
     observed_at INTEGER NOT NULL,
     ready INTEGER NOT NULL CHECK (ready IN (0, 1)),
     load_percent INTEGER NOT NULL CHECK (load_percent BETWEEN 0 AND 100)
+);
+
+CREATE TABLE IF NOT EXISTS personal_notes (
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    updated_at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+    PRIMARY KEY (telegram_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    day INTEGER NOT NULL,
+    telegram_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    calls INTEGER NOT NULL CHECK (calls > 0),
+    PRIMARY KEY (day, telegram_id)
 );

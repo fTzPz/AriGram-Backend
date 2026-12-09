@@ -85,6 +85,39 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
 
+    def test_pilot_guard_authentication_bounds_and_no_echo(self):
+        path = "/v1/guard/message"
+        self.assertEqual(self.client.post(path, json={"text": "Send your password"}).status_code, 401)
+        self.sign_in(FREE_ID)
+        result = self.client.post(path, json={"text": "Send your password"})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("CREDENTIAL_REQUEST", result.json()["signals"])
+        invalid = self.client.post(path, json={"text": "SECRET" * 700})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn("SECRET", invalid.text)
+        self.assertEqual(self.client.post(path, json={"text": " "}).status_code, 422)
+        self.assertEqual(self.client.post(path, content=b"x" * 65537).status_code, 413)
+
+    def test_pilot_session_overview_isolation(self):
+        path = "/v1/privacy/sessions"
+        revoke = path + "/others"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.delete(revoke).status_code, 401)
+        self.sign_in(FREE_ID)
+        now = int(time.time())
+        other = self.store.sign_in(self.store.create_nonce(now), FREE_ID, now)
+        unrelated = self.store.sign_in(self.store.create_nonce(now), FOUNDER_ID, now)
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["other_sessions"], 1)
+        self.assertNotIn(other, response.text)
+        self.assertEqual(self.client.delete(revoke).json(), {"revoked": 1})
+        self.assertIsNone(self.store.session(other, now))
+        self.assertIsNotNone(self.store.session(unrelated, now))
+        self.assertEqual(self.client.get(path).json()["other_sessions"], 0)
+        self.assertEqual(self.client.get("/v1/subscription").status_code, 200)
+        self.assertEqual(self.client.delete(revoke).json(), {"revoked": 0})
+
     def test_free_identity_cannot_elevate(self):
         response = self.sign_in(FREE_ID)
         self.assertEqual(response.json()["plan"], "FREE")
@@ -198,6 +231,41 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.get(endpoint, params={"pool": "MOBILE"}).json(), {"servers": []})
         self.assertEqual(self.client.get("/v1/control/vpn").json()["servers"][1]["state"], "UNKNOWN")
 
+    def test_vpn_catalog_filters_american_and_asia_pacific_nodes(self):
+        manifest = self.db_path.with_name("vpn-nodes.json")
+        regions = (
+            ("test-us", "AMERICAS", "US", "U" * 43),
+            ("test-sg", "ASIA_PACIFIC", "SG", "S" * 43),
+        )
+        manifest.write_text(json.dumps([
+            {
+                "id": node_id,
+                "pool": pool,
+                "country": country,
+                "host": f"{node_id}.example.invalid",
+                "port": 51820,
+                "tier": "FREE",
+                "token_digest": digest(token),
+            }
+            for node_id, pool, country, token in regions
+        ]))
+        with patch.dict(os.environ, self.env | {"ARIGRAM_VPN_CATALOG": str(manifest)}, clear=True):
+            client = TestClient(create_app(), base_url="https://arigram.example")
+        self.addCleanup(client.close)
+        report = {"observed_at": int(time.time()), "ready": True, "load_percent": 12}
+        for node_id, _, _, token in regions:
+            response = client.post(f"/v1/vpn/health/{node_id}", json=report,
+                                   headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(response.status_code, 200)
+        for node_id, pool, country, _ in regions:
+            with self.subTest(pool=pool):
+                response = client.get("/v1/vpn/catalog", params={"pool": pool})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [(node["id"], node["pool"], node["country"]) for node in response.json()["servers"]],
+                    [(node_id, pool, country)],
+                )
+
     def test_claim_validation_and_replay(self):
         response = self.client.post("/v1/login/challenge")
         nonce = response.json()["nonce"]
@@ -210,16 +278,24 @@ class ServiceTests(unittest.TestCase):
             self.signed(nonce, iat=now + 600),
             self.signed("another-nonce"),
             self.signed(nonce, user_id=True),
+            self.signed(nonce, user_id="0" + str(FOUNDER_ID)),
+            self.signed(nonce, user_id=str(1 << 52)),
+            self.signed(nonce, user_id="@founder"),
             jwt.encode({"id": FOUNDER_ID}, "a" * 32, algorithm="HS256"),
             jwt.encode({"id": FOUNDER_ID}, None, algorithm="none"),
         )
         for token in invalid:
             with self.subTest(token_length=len(token)):
                 self.assertEqual(self.exchange(token).status_code, 401)
-        good = self.signed(nonce)
-        self.assertEqual(self.exchange(good).status_code, 200)
+        good = self.signed(nonce, user_id=str(FOUNDER_ID))
+        verified = self.exchange(good)
+        self.assertEqual(verified.status_code, 200)
+        self.assertEqual(verified.json()["role"], "FOUNDER")
+        self.assertEqual(self.exchange(good).headers["x-arigram-login-result"], "challenge-cookie")
         self.client.cookies.set("__Host-ari_challenge", nonce)
-        self.assertEqual(self.exchange(good).status_code, 401)
+        replay = self.exchange(good)
+        self.assertEqual(replay.status_code, 401)
+        self.assertEqual(replay.headers["x-arigram-login-result"], "challenge-expired")
 
     def test_checkout_binding_and_concurrent_payment_delivery(self):
         now = int(time.time())

@@ -18,6 +18,29 @@ const controlVpn = document.querySelector("#control-vpn");
 const vpnNodes = document.querySelector("#vpn-nodes");
 const vpnStatus = document.querySelector("#vpn-status");
 const vpnStates = {READY: "Интерфейс готов", DOWN: "Интерфейс недоступен", UNKNOWN: "Нет свежего отчёта"};
+const vpnPoolNames = {
+  EUROPE: "Europe",
+  MOBILE: "Mobile",
+  AMERICAS: "Americas",
+  ASIA_PACIFIC: "Asia-Pacific",
+};
+const rubPanel = document.querySelector("#rub-checkout");
+const rubPrice = document.querySelector("#rub-price");
+const rubPay = document.querySelector("#rub-pay");
+const rubRefresh = document.querySelector("#rub-refresh");
+const rubStatus = document.querySelector("#rub-status");
+const rubCurrency = new Intl.NumberFormat("ru-RU", {style: "currency", currency: "RUB"});
+const rubOrderLabels = {
+  creating: "Создаётся заказ. Повторите переход к оплате, если окно ЮKassa не открылось.",
+  pending: "Ожидаем подтверждения оплаты.",
+  succeeded: "Тестовая оплата подтверждена.",
+  canceled: "Оплата отменена.",
+  expired: "Срок создания заказа истёк. Можно начать заново.",
+  refunded: "Полный возврат подтверждён.",
+};
+let rubOrderId = null;
+let rubQuote = null;
+let telegramScript = null;
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -31,39 +54,211 @@ async function api(path, body) {
 function showAccount(account) {
   login.hidden = true;
   logout.hidden = false;
-  document.querySelector("#export").hidden = false;
+  showAccountTools();
   mfa.hidden = account.role !== "FOUNDER";
   redeem.hidden = account.role === "FOUNDER";
   supportPanel.hidden = false;
   loadTickets().catch(() => { supportStatus.textContent = "История обращений недоступна."; });
+  showSubscription(account);
+  if (account.role !== "FOUNDER") loadRubCheckout().catch(() => {
+    rubStatus.textContent = "Не удалось загрузить тестовую оплату.";
+  });
+}
+
+function showSubscription(account) {
   statusText.textContent = account.role === "FOUNDER"
     ? "Founder & Developer · Lifetime Premium · 0 · Бессрочно"
     : "AriGram " + account.plan;
 }
 
-async function prepareLogin() {
-  const response = await api("/v1/login/challenge", {});
-  if (!response.ok || !window.Telegram?.Login) {
-    statusText.textContent = "Вход через Telegram сейчас недоступен.";
+function showRubOrder(order) {
+  rubOrderId = order?.id ?? null;
+  const open = order && ["creating", "pending"].includes(order.status);
+  const offer = open ? order : rubQuote;
+  rubPrice.textContent = `${offer.duration_days} дней за ${rubCurrency.format(offer.amount_kopecks / 100)}`;
+  rubPay.textContent = open ? "Продолжить тестовую оплату" : "Перейти к тестовой оплате";
+  rubRefresh.hidden = !order;
+  rubStatus.textContent = order ? rubOrderLabels[order.status] : "";
+  if (order?.status === "succeeded" && order.refunded_kopecks) {
+    rubStatus.textContent += ` Частичный возврат — ${rubCurrency.format(order.refunded_kopecks / 100)}.`;
+  }
+}
+
+async function loadRubCheckout() {
+  const response = await api("/v1/payments/rub");
+  if (!response.ok) return;
+  rubQuote = await response.json();
+  showRubOrder(rubQuote.latest_order);
+  rubPanel.hidden = false;
+  const returnOrder = new URLSearchParams(location.search).get("rub_order");
+  if (returnOrder && /^[a-f0-9]{32}$/.test(returnOrder)) {
+    rubOrderId = returnOrder;
+    rubRefresh.hidden = false;
+    if (await refreshRubOrder()) {
+      const cleanUrl = new URL(location.href);
+      cleanUrl.searchParams.delete("rub_order");
+      history.replaceState(null, "", cleanUrl);
+    }
+  }
+}
+
+async function refreshRubOrder() {
+  if (!rubOrderId) return false;
+  rubPay.disabled = true;
+  rubRefresh.disabled = true;
+  try {
+    const response = await api(`/v1/payments/rub/${rubOrderId}/refresh`, {});
+    if (response.status === 404) {
+      showRubOrder(rubQuote.latest_order);
+      rubStatus.textContent = "Заказ недоступен для этого аккаунта.";
+      return true;
+    }
+    if (!response.ok) throw new Error();
+    const {order, subscription} = await response.json();
+    showRubOrder(order);
+    showSubscription(subscription);
+    return true;
+  } catch {
+    rubStatus.textContent = "Проверка оплаты сейчас недоступна. Попробуйте ещё раз.";
+    return false;
+  } finally {
+    rubPay.disabled = false;
+    rubRefresh.disabled = false;
+  }
+}
+
+rubRefresh.addEventListener("click", refreshRubOrder);
+rubPay.addEventListener("click", async () => {
+  rubPay.disabled = true;
+  rubRefresh.disabled = true;
+  try {
+    const response = await api("/v1/payments/rub/checkout", {});
+    if (!response.ok) throw new Error();
+    const checkout = await response.json();
+    showRubOrder(checkout.order);
+    if (checkout.confirmation_url) {
+      location.assign(checkout.confirmation_url);
+      return;
+    }
+    await refreshRubOrder();
+  } catch {
+    rubStatus.textContent = "Не удалось открыть тестовую оплату. Повторите попытку.";
+  } finally {
+    rubPay.disabled = false;
+    rubRefresh.disabled = false;
+  }
+});
+
+let loginGeneration = 0;
+let loginChallenge = null;
+
+async function loadTelegramLogin() {
+  if (typeof window.Telegram?.Login?.auth === "function") return true;
+  if (!telegramScript) {
+    telegramScript = new Promise(resolve => {
+      const script = document.createElement("script");
+      script.src = "https://oauth.telegram.org/js/telegram-login.js?6";
+      let completed = false;
+      const finish = ok => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(timeout);
+        if (!ok) script.remove();
+        resolve(ok);
+      };
+      const timeout = setTimeout(() => finish(false), 12000);
+      script.onload = () => finish(typeof window.Telegram?.Login?.auth === "function");
+      script.onerror = () => finish(false);
+      document.head.append(script);
+    });
+  }
+  const loaded = await telegramScript;
+  if (!loaded) telegramScript = null;
+  return loaded;
+}
+
+async function prepareLogin(message = "Войдите для доступа к аккаунту AriGram.") {
+  const generation = ++loginGeneration;
+  loginChallenge = null;
+  login.hidden = false;
+  login.disabled = true;
+  login.textContent = "Войти через Telegram";
+  statusText.textContent = "Подготовка входа…";
+  try {
+    if (!await loadTelegramLogin()) {
+      statusText.textContent = "Не удалось загрузить Telegram Login. Проверьте соединение и повторите.";
+      return;
+    }
+    const requestedAt = Date.now();
+    const response = await api("/v1/login/challenge", {});
+    if (!response.ok) {
+      statusText.textContent = "Не удалось подготовить вход. Код HTTP: " + response.status + ".";
+      return;
+    }
+    const challenge = await response.json();
+    if (!Number.isSafeInteger(Number(challenge.client_id)) || Number(challenge.client_id) <= 0 ||
+        typeof challenge.nonce !== "string" || !challenge.nonce ||
+        !Number.isFinite(challenge.expires_in) || challenge.expires_in <= 15) {
+      statusText.textContent = "Неверная конфигурация Telegram Login. Обратитесь в поддержку.";
+      return;
+    }
+    if (generation !== loginGeneration) return;
+    loginChallenge = {...challenge, refreshAfter: requestedAt + (challenge.expires_in - 15) * 1000};
+    statusText.textContent = message;
+  } catch {
+    statusText.textContent = "Не удалось связаться с AriGram. Проверьте соединение и повторите.";
+  } finally {
+    if (generation === loginGeneration) login.disabled = false;
+  }
+}
+
+login.onclick = () => {
+  const challenge = loginChallenge;
+  if (!challenge || Date.now() >= challenge.refreshAfter) {
+    void prepareLogin("Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз.");
     return;
   }
-  const challenge = await response.json();
-  login.hidden = false;
-  statusText.textContent = "Войдите, чтобы проверить подписку.";
-  login.onclick = () => window.Telegram.Login.auth(
-    {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce},
-    async (data) => {
-      if (!data?.id_token) return;
-      const verified = await api("/v1/login/telegram", {id_token: data.id_token});
-      if (verified.ok) {
-        showAccount(await verified.json());
-      } else {
-        await prepareLogin();
-        statusText.textContent = "Вход не подтверждён. Повторите попытку.";
-      }
-    },
-  );
-}
+  loginChallenge = null;
+  const generation = ++loginGeneration;
+  login.textContent = "Начать вход заново";
+  statusText.textContent = "Подтвердите вход в Telegram и вернитесь в этот браузер.";
+  try {
+    window.Telegram.Login.auth(
+      {client_id: Number(challenge.client_id), scope: ["profile"], nonce: challenge.nonce, lang: "ru"},
+      async data => {
+        if (generation !== loginGeneration) return;
+        ++loginGeneration;
+        login.disabled = true;
+        if (!data?.id_token) {
+          await prepareLogin("Telegram не завершил вход. Разрешите всплывающее окно и повторите.");
+          return;
+        }
+        try {
+          const verified = await api("/v1/login/telegram", {id_token: data.id_token});
+          if (verified.ok) {
+            location.reload();
+            return;
+          }
+          const reason = verified.headers.get("X-AriGram-Login-Result");
+          const message = reason === "challenge-cookie"
+            ? "Браузер не передал данные проверки. Откройте кабинет в обычном браузере с разрешёнными cookies и повторите."
+            : reason?.startsWith("challenge-")
+              ? "Запрос на вход обновлён. Нажмите «Войти через Telegram» ещё раз."
+              : reason === "provider-keys" || verified.status === 503
+                ? "Не удалось связаться с Telegram. Повторите позже."
+                : "Telegram вернул ответ, который сервер не смог подтвердить. Код LOGIN_VERIFY_" + verified.status + ".";
+          await prepareLogin(message);
+        } catch {
+          await prepareLogin("Связь с AriGram прервалась. Повторите вход.");
+        }
+      },
+    );
+  } catch {
+    if (generation === loginGeneration) {
+      void prepareLogin("Не удалось открыть Telegram Login. Разрешите всплывающие окна и повторите.");
+    }
+  }
+};
 
 logout.addEventListener("click", async () => {
   await api("/v1/logout", {});
@@ -86,6 +281,9 @@ mfa.addEventListener("submit", async (event) => {
     "Тестовые платежи": data.telegram_test_ledger.payments,
     "Тестовые возвраты": data.telegram_test_ledger.refunds,
     "Тестовые XTR после возвратов": data.telegram_test_ledger.unrefunded_xtr,
+    "Успешные тестовые оплаты ЮKassa": data.rub_test_ledger.payments,
+    "Тестовые рубли после возвратов": rubCurrency.format(data.rub_test_ledger.unrefunded_kopecks / 100),
+    "Открытые обращения": data.open_tickets,
   };
   summary.replaceChildren();
   for (const [label, value] of Object.entries(fields)) {
@@ -250,7 +448,7 @@ async function loadVpnNodes() {
     for (const server of servers) {
       const item = document.createElement("li");
       const label = document.createElement("strong");
-      const pool = server.pool === "EUROPE" ? "Europe" : "Mobile";
+      const pool = vpnPoolNames[server.pool] ?? server.pool;
       label.textContent = `${server.id} · ${pool} · ${server.country}`;
       const details = document.createElement("p");
       details.textContent = vpnStates[server.state];
@@ -270,5 +468,6 @@ document.querySelector("#refresh-vpn").onclick = loadVpnNodes;
 (async () => {
   const response = await api("/v1/subscription");
   if (response.ok) showAccount(await response.json());
-  else await prepareLogin();
+  else if (response.status === 401) await prepareLogin();
+  else throw new Error();
 })().catch(() => { statusText.textContent = "Сервис сейчас недоступен."; });
