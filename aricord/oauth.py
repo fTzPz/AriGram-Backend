@@ -3,6 +3,7 @@
 No user passwords, Discord user tokens, bot tokens or authorization codes are
 accepted or stored here. HTTP callback and token exchange are separate layers.
 """
+from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 from hashlib import sha256
 import re
@@ -23,6 +24,10 @@ def _digest(token: str) -> str:
 
 def _valid_token(value):
     return isinstance(value, str) and TOKEN.fullmatch(value) is not None
+
+
+def _pkce_challenge(verifier: str) -> str:
+    return urlsafe_b64encode(sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -57,8 +62,8 @@ class OAuthChallenges:
     """One-use challenges bound to an existing, server-generated browser binding.
 
     Use a dedicated persistent SQLite file with restricted permissions.
-    The future HTTP layer must generate the binding in a secure, HttpOnly cookie,
-    rate-limit starts and keep the redirect URI immutable per deployment.
+    The HTTP layer generates the binding in a secure, HttpOnly cookie and
+    uses the configured redirect URI for authorization and token exchange.
     """
 
     def __init__(self, path, config: DiscordConfig, *, clock=time.time):
@@ -66,13 +71,18 @@ class OAuthChallenges:
         self.config = config
         self.clock = clock
         with sqlite3.connect(self.path, timeout=5) as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS aricord_oauth_challenges (
                     state_digest TEXT PRIMARY KEY,
                     binding_digest TEXT NOT NULL,
-                    expires_at INTEGER NOT NULL
+                    expires_at INTEGER NOT NULL,
+                    verifier TEXT
                 )
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(aricord_oauth_challenges)")}
+            if "verifier" not in columns:
+                db.execute("ALTER TABLE aricord_oauth_challenges ADD COLUMN verifier TEXT")
             db.execute("""
                 CREATE INDEX IF NOT EXISTS aricord_oauth_binding
                 ON aricord_oauth_challenges(binding_digest)
@@ -87,6 +97,7 @@ class OAuthChallenges:
             raise ValueError("Invalid AriCord browser binding")
         now = int(self.clock())
         state = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(32)
         binding_digest = _digest(binding)
         with sqlite3.connect(self.path, timeout=5) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -94,8 +105,8 @@ class OAuthChallenges:
             # A new attempt supersedes the older attempt for this browser.
             db.execute("DELETE FROM aricord_oauth_challenges WHERE binding_digest = ?", (binding_digest,))
             db.execute(
-                "INSERT INTO aricord_oauth_challenges VALUES (?, ?, ?)",
-                (_digest(state), binding_digest, now + TTL_SECONDS),
+                "INSERT INTO aricord_oauth_challenges VALUES (?, ?, ?, ?)",
+                (_digest(state), binding_digest, now + TTL_SECONDS, verifier),
             )
         return AUTHORIZE_URL + "?" + urlencode({
             "client_id": self.config.client_id,
@@ -103,18 +114,23 @@ class OAuthChallenges:
             "response_type": "code",
             "scope": "identify",
             "state": state,
+            "code_challenge": _pkce_challenge(verifier),
+            "code_challenge_method": "S256",
         })
 
     def consume(self, state: str, binding: str) -> bool:
         """Atomically consume the challenge once, before any token exchange."""
+        return self.consume_verifier(state, binding) is not None
+
+    def consume_verifier(self, state: str, binding: str) -> str | None:
         if not _valid_token(state) or not _valid_token(binding):
-            return False
+            return None
         now = int(self.clock())
         with sqlite3.connect(self.path, timeout=5) as db:
             db.execute("BEGIN IMMEDIATE")
-            removed = db.execute(
+            result = db.execute(
                 "DELETE FROM aricord_oauth_challenges "
-                "WHERE state_digest = ? AND binding_digest = ? AND expires_at > ?",
+                "WHERE state_digest = ? AND binding_digest = ? AND expires_at > ? RETURNING verifier",
                 (_digest(state), _digest(binding), now),
-            ).rowcount
-            return removed == 1
+            ).fetchone()
+            return result[0] if result else None
