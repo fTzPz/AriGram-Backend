@@ -1,0 +1,20 @@
+{
+  "name": "AriCord",
+  "application_id": "app.arigram.aricord",
+  "locale": "ru",
+  "supported_locales": [
+    "ru",
+    "en"
+  ],
+  "theme": {
+    "background": "#100D17",
+    "surface": "#1B1428",
+    "card": "#21182E",
+    "accent": "#8955E8",
+    "accent_light": "#B89AFF",
+    "accent_dark": "#6238B5",
+    "text": "#FFFFFF",
+    "text_secondary": "#A49AB5",
+    "amoled_background": "#000000"
+  }
+}
