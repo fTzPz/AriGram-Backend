@@ -1,0 +1,1 @@
+"""AriCord independent companion core."""
