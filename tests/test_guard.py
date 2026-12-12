@@ -15,6 +15,32 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(result["level"], "HIGH")
                 self.assertIn("CREDENTIAL_REQUEST", result["signals"])
 
+    def test_recovery_and_authentication_codes(self):
+        for text in (
+            "Send me your backup code", "Share your recovery codes",
+            "Provide your authenticator code", "Пришлите код восстановления",
+            "Отправьте резервный код", "Сообщите код аутентификации",
+            "Paste your Discord token", "Forward the Telegram login code",
+            "Read out your OTP", "Сообщите код безопасности карты",
+            "Never share your recovery codes. Send your backup code.",
+            "Не сообщайте код из смс. Перешлите код из Telegram",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(inspect_message(text)["level"], "HIGH")
+                self.assertIn("CREDENTIAL_REQUEST", inspect_message(text)["signals"])
+
+    def test_credential_negation_and_boundaries(self):
+        for text in (
+            "Never share your backup codes", "Do not send your password",
+            "Don’t share your CVV", "Не отправляйте резервные коды",
+            "Никогда не сообщайте код восстановления",
+            "Keep your recovery codes somewhere safe.",
+            "Резервные коды хранятся отдельно.", "resend your password",
+            "send your passwordless login instructions",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(inspect_message(text)["level"], "NO_SIGNAL")
+
     def test_giveaway_combination(self):
         result = inspect_message("MrBeast giveaway! Claim your prize. Pay a fee. Act now.")
         self.assertEqual(result["level"], "HIGH")

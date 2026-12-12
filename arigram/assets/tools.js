@@ -228,7 +228,7 @@ tool("revoke-sessions").addEventListener("click", async event => {
 });
 
 const guardSignalNames = {
-  CREDENTIAL_REQUEST: "Запрос пароля, секретной фразы или кода входа.",
+  CREDENTIAL_REQUEST: "Запрос пароля, токена аккаунта, секретной фразы, кода входа, резервного кода или кода безопасности карты.",
   GIVEAWAY_CLAIM: "Розыгрыш с предложением забрать приз.",
   PAYMENT_REQUEST: "Предложение внести предоплату или комиссию.",
   URGENCY: "Попытка поторопить получателя.",

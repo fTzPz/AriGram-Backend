@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 RULES = (
-    ("CREDENTIAL_REQUEST", r"(?:send|share|enter|provide|tell me|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови)\s+(?:me\s+|your\s+|нам\s+|мне\s+|свой\s+|ваш\s+){0,2}(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|код\s+(?:из\s+смс|подтверждения|входа)|(?:login|verification|2fa|sms)\s+code|session token|токен\s+сессии)"),
+    ("CREDENTIAL_REQUEST", r"\b(?:(?P<negated>never|do\s+not|don['’]t|никогда\s+не|не)\s+)?(?:send|share|enter|provide|tell\s+me|paste|forward|read\s+out|пришли\w*|отправ\w*|введ\w*|сообщ\w*|назови\w*|перешли\w*|продикту\w*|встав\w*)\s+(?:(?:me|us|your|the|нам|мне|свой|ваш)\s+){0,3}(?:password|пароль|seed phrase|сид[- ]фраз\w*|recovery phrase|(?:backup|recovery|authenticator|authentication)\s+codes?|резервн\w*\s+код\w*|код\w*\s+(?:восстановления|аутентификации)|код\s+(?:из\s+(?:смс|sms|telegram|телеграм\w*|уведомления)|подтверждения|входа|авторизации|для\s+входа)|одноразов\w*\s+код|(?:(?:telegram|account)\s+)?(?:login|verification|2fa|sms|one[- ]time)\s+code|otp|session token|discord\s+token|токен\s+(?:сессии|discord)|cvv2?|cvc2?|card(?:['’]s)?\s+security\s+code|код\s+безопасности\s+карты)\b"),
     ("GIVEAWAY", r"\b(?:mr\.?\s*beast|мистер\s*бист|nitro|telegram\s+premium|розыгрыш\w*|giveaway|приз\w*|reward|prize|выиграл\w*|you\s+won)\b"),
     ("CLAIM_ACTION", r"\b(?:claim|redeem|забер\w*|получ\w*|активиру\w*|подтверд\w*)\b"),
     ("PAYMENT_REQUEST", r"\b(?:pay\s+(?:a\s+)?(?:fee|tax|deposit)|upfront\s+(?:fee|payment)|оплат\w*\s+(?:комисси\w*|налог\w*|депозит\w*)|предоплат\w*)\b"),
@@ -20,7 +20,13 @@ def inspect_message(value: str) -> dict:
         raise ValueError("Provide 1 to 4000 characters")
     text = unicodedata.normalize("NFKC", value).casefold()
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-    found = {name for name, pattern in COMPILED if pattern.search(text)}
+    found = set()
+    for name, pattern in COMPILED:
+        if name == "CREDENTIAL_REQUEST":
+            if any(match.group("negated") is None for match in pattern.finditer(text)):
+                found.add(name)
+        elif pattern.search(text):
+            found.add(name)
     signals = []
     if "GIVEAWAY" in found and "CLAIM_ACTION" in found:
         signals.append("GIVEAWAY_CLAIM")
