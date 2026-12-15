@@ -24,6 +24,7 @@ except ImportError:
 
 
 NETWORKS = ("t2_mobile", "mts_mobile", "megafon_mobile", "beeline_mobile", "yota_mobile", "other_mobile", "wifi")
+CONDITIONS = ("normal", "restricted", "allowlist_observed", "unknown")
 MAX_NODES = 32
 MIN_SAMPLES = 3
 MAX_ATTEMPTS = 10
@@ -120,17 +121,19 @@ def _rank(node: dict) -> tuple:
     return (-node["success_rate"], node["p95_ms"] if node["p95_ms"] is not None else math.inf, node["node_id"])
 
 
-def recommend(report: object, network: str, site: str, now: float | None = None) -> dict | None:
+def recommend(report: object, network: str, site: str, now: float | None = None, *,
+              condition: str = "normal") -> dict | None:
     """Recompute a provisional candidate from fresh samples in this exact context.
 
     Never trust an older serialized recommendation or its cached aggregates.
     A candidate needs >=3 fresh samples and no failure among those samples.
     """
     current = time.time() if now is None else now
-    if (not _context(network, site) or type(current) not in (int, float) or not math.isfinite(current)
+    if (condition not in CONDITIONS or not _context(network, site) or type(current) not in (int, float) or not math.isfinite(current)
             or not 0 <= current <= _MAX_TIMESTAMP or not isinstance(report, dict)
             or type(report.get("version")) is not int or report["version"] != 1
             or report.get("network") != network or report.get("site") != site
+            or report.get("condition") != condition
             or report.get("labels_declared") is not True):
         return None
     if (type(report.get("started_at")) is not int or type(report.get("completed_at")) is not int
@@ -156,7 +159,7 @@ def recommend(report: object, network: str, site: str, now: float | None = None)
         if aggregate["samples"] < MIN_SAMPLES or aggregate["successes"] != aggregate["samples"]:
             continue
         candidates.append({
-            "node_id": node["node_id"], "network": network, "site": site,
+            "node_id": node["node_id"], "network": network, "site": site, "condition": condition,
             **{key: aggregate[key] for key in ("samples", "successes", "success_rate", "median_ms", "p95_ms")},
             "valid_until": min(record["measured_at"] for record in fresh) + FRESHNESS_SECONDS,
         })
@@ -165,9 +168,11 @@ def recommend(report: object, network: str, site: str, now: float | None = None)
 
 def measure(profile_path: str | Path, node_ids: list[str], binary: str | Path, expected_sha256: str,
             url: str, network: str, site: str, attempts: int = 5, timeout: float = 10,
-            expected_status: int = 204, *, probe_runner=None, clock=None) -> dict:
+            expected_status: int = 204, *, condition: str = "normal", probe_runner=None, clock=None) -> dict:
     """Make a finite round-robin batch; the CLI always uses the real probe."""
     _validate_options(node_ids, network, site, attempts, timeout, expected_status)
+    if condition not in CONDITIONS:
+        raise MeasurementError("invalid_network_condition")
     runner = probe if probe_runner is None else probe_runner
     now = time.time if clock is None else clock
     started_at = _timestamp(now)
@@ -186,13 +191,13 @@ def measure(profile_path: str | Path, node_ids: list[str], binary: str | Path, e
              for node_id, records in observations.items()]
     nodes.sort(key=_rank)
     report = {
-        "version": 1, "network": network, "site": site, "labels_declared": True,
+        "version": 1, "network": network, "site": site, "condition": condition, "labels_declared": True,
         "started_at": started_at, "completed_at": _timestamp(now),
         "attempts_per_node": attempts, "planned_attempts": len(node_ids) * attempts,
         "timeout_seconds": timeout, "freshness_seconds": FRESHNESS_SECONDS,
         "minimum_samples": MIN_SAMPLES, "required_success_rate": 1.0, "nodes": nodes,
     }
-    report["recommendation"] = recommend(report, network, site, now=now())
+    report["recommendation"] = recommend(report, network, site, now=now(), condition=condition)
     report["status"] = "provisional_probe_candidate" if report["recommendation"] else "unverified"
     return report
 
@@ -249,6 +254,8 @@ def main() -> int:
     parser.add_argument("--expected-status", type=int, choices=(200, 204), default=204)
     parser.add_argument("--network", choices=NETWORKS, required=True, help="Operator-declared connection type")
     parser.add_argument("--site", required=True, help="Coarse operator label: 1-32 lowercase letters/digits/_/-")
+    parser.add_argument("--condition", choices=CONDITIONS, default="unknown",
+                        help="Declared observed network condition; never auto-detected")
     parser.add_argument("--attempts", type=int, default=5, help="3-10 probes per node, default 5")
     parser.add_argument("--timeout", type=float, default=10, help="1-30 seconds per probe's HTTPS exchange")
     parser.add_argument("--output", required=True, help="New 0600 JSON file; existing paths are never replaced")
@@ -256,7 +263,8 @@ def main() -> int:
         args = parser.parse_args()
         _new_output(args.output)
         report = measure(args.profile, args.node_id, args.xray, args.xray_sha256, args.url,
-                         args.network, args.site, args.attempts, args.timeout, args.expected_status)
+                         args.network, args.site, args.attempts, args.timeout, args.expected_status,
+                         condition=args.condition)
         write_report(args.output, report)
     except MeasurementError as error:
         print(json.dumps({"status": "unverified", "recommendation": None, "error_code": str(error)}))

@@ -72,6 +72,18 @@ class NetworkMeasurementTests(unittest.TestCase):
         self.assertIsNone(recommend(report | {"labels_declared": False}, "t2_mobile", "north-zone", now=NOW))
         self.assertIsNotNone(recommend(report, "t2_mobile", "north-zone", now=NOW))
 
+    def test_restricted_results_cannot_be_reused_as_normal_or_allowlist(self):
+        report, _ = self.batch({"node": [10, 11, 12]}, condition="restricted")
+        self.assertEqual(report["recommendation"]["condition"], "restricted")
+        self.assertIsNone(recommend(report, "t2_mobile", "north-zone", now=NOW))
+        self.assertIsNone(recommend(report, "t2_mobile", "north-zone", now=NOW, condition="allowlist_observed"))
+        self.assertIsNotNone(recommend(report, "t2_mobile", "north-zone", now=NOW, condition="restricted"))
+        legacy = dict(report)
+        legacy.pop("condition")
+        self.assertIsNone(recommend(legacy, "t2_mobile", "north-zone", now=NOW, condition="restricted"))
+        with self.assertRaisesRegex(MeasurementError, "invalid_network_condition"):
+            self.batch({"node": [10, 11, 12]}, condition="guaranteed")
+
     def test_missing_stale_future_and_insufficient_fresh_data_are_unverified(self):
         report, _ = self.batch({"node": [10, 11, 12, 13, 14]})
         self.assertIsNone(recommend(report | {"nodes": []}, "t2_mobile", "north-zone", now=NOW))
