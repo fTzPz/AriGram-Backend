@@ -4,6 +4,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import unicodedata
 from typing import Annotated, Literal
 from urllib.parse import quote, urlencode
 
@@ -29,8 +30,11 @@ class VlessNode(BaseModel):
     @field_validator("name")
     @classmethod
     def clean_name(cls, value: str) -> str:
-        if any(ord(character) < 32 or ord(character) == 127 for character in value):
-            raise ValueError("Node name contains a control character")
+        # Match native clients: an 80-unit UTF-16 label and no invisible format controls.
+        if (len(value.encode("utf-16-le", errors="surrogatepass")) // 2 > 80
+                or any(ord(character) < 32 or ord(character) == 127
+                       or unicodedata.category(character) in ("Cf", "Cs") for character in value)):
+            raise ValueError("Node name contains unsupported characters or exceeds client length")
         return value
 
     @field_validator("host")
@@ -93,8 +97,8 @@ def vless_uri(node: VlessNode, credential: str) -> str:
     return f"vless://{credential}@{host}:{node.port}?{query}#{quote(node.name, safe='')}"
 
 
-def subscription_text(servers: list[dict]) -> str:
+def subscription_text(servers: list[dict], *, plain: bool = False) -> str:
     # Common VLESS subscription form: Base64-encoded UTF-8 URI lines. This is
     # encoding, not encryption; callers must treat the result as a credential.
     lines = "".join(server["uri"] + "\n" for server in servers)
-    return base64.b64encode(lines.encode()).decode()
+    return lines if plain else base64.b64encode(lines.encode()).decode()

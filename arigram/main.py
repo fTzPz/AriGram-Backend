@@ -659,15 +659,17 @@ def create_app() -> FastAPI:
         return managed_vpn.revoke_device(session(request)["telegram_id"], device_id, int(time.time()))
 
     @app.get("/v1/vpn/sub/{token}")
-    def vpn_subscription_download(request: Request, token: str, format: Literal["vless", "arigram"] = "vless"):
+    def vpn_subscription_download(request: Request, token: str, format: Literal["vless", "arigram", "plain"] = "vless"):
         now = int(time.time())
         profile = managed_vpn.subscription(token, now)
-        headers = {"profile-title": "base64:QXJpVlBO", "profile-update-interval": "1"}
+        headers = {"profile-title": "base64:QXJpVlBO", "profile-update-interval": "1",
+                   "x-arivpn-expires-at": str(profile["expires_at"])}
         if format == "arigram":
             if wants_orbit(request.headers.get("accept", "")):
                 profile = network_checks.manifest(profile, managed_vpn.nodes, now)
             return JSONResponse(profile, headers=headers)
-        return Response(vpn_profiles.subscription_text(profile["servers"]), media_type="text/plain", headers=headers)
+        return Response(vpn_profiles.subscription_text(profile["servers"], plain=format == "plain"),
+                        media_type="text/plain", headers=headers)
 
     def managed_node(request: Request, node_id: str):
         node = managed_vpn.authenticate(node_id, request.headers.get("authorization", ""))

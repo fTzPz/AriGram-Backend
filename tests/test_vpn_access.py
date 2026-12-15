@@ -531,6 +531,13 @@ class ManagedVPNTests(unittest.TestCase):
         self.assertEqual(result.headers["profile-title"], "base64:QXJpVlBO")
         self.assertEqual(result.headers["profile-update-interval"], "1")
         self.assertNotIn("subscription-userinfo", result.headers)
+        self.assertEqual(result.headers["x-arivpn-expires-at"], str(link["expires_at"]))
+        plain = self.client.get(link["url"], params={"format": "plain"})
+        self.assertEqual(plain.status_code, 200)
+        self.assertEqual(plain.text.encode(), base64.b64decode(result.text, validate=True))
+        self.assertEqual(plain.headers["cache-control"], "no-store")
+        self.assertEqual(plain.headers["x-arivpn-expires-at"], str(link["expires_at"]))
+        self.assertNotIn("subscription-userinfo", plain.headers)
         uri = base64.b64decode(result.text, validate=True).decode().strip()
         parsed = urlsplit(uri)
         self.assertEqual((parsed.scheme, parsed.hostname, parsed.port), ("vless", "vpn.example", 443))
@@ -836,6 +843,8 @@ class ManagedVPNTests(unittest.TestCase):
             [node(host="fe80::1%eth0")], [node(server_name="127.0.0.1")],
             [node(public_key="A" * 43)], [node(short_id="abc")], [node(short_id="AB")],
             [node(token_digest="SECRET")], [node(private_key="SECRET")],
+            [self.nodes[0] | {"name": "Node\u202ehidden"}],
+            [self.nodes[0] | {"name": "\U0001f600" * 41}],
             [node(), node()], {"nodes": [node()]},
         ]
         for nodes in examples:
