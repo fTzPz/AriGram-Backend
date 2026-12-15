@@ -25,7 +25,7 @@ from arigram.identity import (
     OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
     TelegramCodeFlow, TelegramIdentity, telegram_id,
 )
-from arigram.network_checks import NetworkChecks, wants_orbit
+from arigram.network_checks import NetworkChecks, wants_orbit, wants_services
 from arigram.request_security import RequestSecurityMiddleware, origin_key
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, TrialUnavailable, start_trial, status, trial_window
@@ -632,7 +632,8 @@ def create_app() -> FastAPI:
     def vpn_native_subscription(request: Request):
         now = int(time.time())
         profile = managed_vpn.native_subscription(native_token(request), now)
-        return network_checks.manifest(profile, managed_vpn.nodes, now) if wants_orbit(request.headers.get("accept", "")) else profile
+        accept = request.headers.get("accept", "")
+        return network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept)) if wants_orbit(accept) else profile
 
     @app.delete("/v1/vpn/native/subscription", status_code=202)
     def vpn_native_logout(request: Request):
@@ -665,8 +666,9 @@ def create_app() -> FastAPI:
         headers = {"profile-title": "base64:QXJpVlBO", "profile-update-interval": "1",
                    "x-arivpn-expires-at": str(profile["expires_at"])}
         if format == "arigram":
-            if wants_orbit(request.headers.get("accept", "")):
-                profile = network_checks.manifest(profile, managed_vpn.nodes, now)
+            accept = request.headers.get("accept", "")
+            if wants_orbit(accept):
+                profile = network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept))
             return JSONResponse(profile, headers=headers)
         return Response(vpn_profiles.subscription_text(profile["servers"], plain=format == "plain"),
                         media_type="text/plain", headers=headers)

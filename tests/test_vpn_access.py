@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from arigram.main import SESSION, create_app
-from arigram.network_checks import MAX_AGE, ORBIT_ACCEPT
+from arigram.network_checks import MAX_AGE, ORBIT_ACCEPT, SERVICES_ACCEPT
 from arigram.store import Store, digest
 from arigram.subscriptions import authorize_checkout, create_order, record_payment
 from arigram.vpn_access import GRANT_SECONDS, LEASE_SECONDS
@@ -561,6 +561,10 @@ class ManagedVPNTests(unittest.TestCase):
                        "scenario": "youtube", "observed_at": self.now - 1, "passed": True}
         report.write_text(json.dumps([
             observation,
+            {**observation, "scenario": "chatgpt"},
+            {**observation, "scenario": "tiktok"},
+            {**observation, "scenario": "discord", "passed": False},
+            {**observation, "network": "t2_mobile", "scenario": "telegram"},
             {**observation, "network": "t2_mobile", "scenario": "gaming", "observed_at": self.now - MAX_AGE},
             {**observation, "network": "t2_mobile", "scenario": "fast", "revision": "0" * 64},
             {**observation, "network": "mts_mobile"},
@@ -570,6 +574,10 @@ class ManagedVPNTests(unittest.TestCase):
         qualified = checked.get(link["url"], params={"format": "arigram"}, headers={"Accept": ORBIT_ACCEPT})
         self.assertEqual(qualified.status_code, 200)
         self.assertEqual(qualified.json()["servers"][0]["checks"], {"wifi": ["youtube"]})
+        services = checked.get(link["url"], params={"format": "arigram"}, headers={"Accept": SERVICES_ACCEPT})
+        self.assertEqual(services.status_code, 200)
+        self.assertEqual(services.json()["version"], 3)
+        self.assertEqual(services.json()["servers"][0]["checks"], {"wifi": ["chatgpt", "tiktok", "youtube"], "t2_mobile": ["telegram"]})
         self.assertEqual(qualified.json()["servers"][0]["checks_until"], self.now - 1 + MAX_AGE)
         self.assertEqual(checked.get(link["url"], params={"format": "arigram"}).json(), structured)
         self.assertEqual(checked.get(link["url"], headers={"Accept": ORBIT_ACCEPT}).text, result.text)
