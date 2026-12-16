@@ -138,11 +138,12 @@ function renderVpnAccessDevices(data) {
         issue.type = "button";
         issue.textContent = device.has_subscription_link ? "Обновить ссылку" : "Создать ссылку";
         issue.disabled = vpnAccessBusy;
-        issue.onclick = () => {
-          if (device.has_subscription_link && !window.confirm("Заменить прежнюю ссылку подписки? Для обновления списка серверов на устройстве потребуется новая ссылка.")) return;
+        const requestLink = reset => {
+          if (reset && !window.confirm("Сменить ссылку и ключи этого профиля? Ранее загруженные настройки перестанут действовать после синхронизации узлов. Потребуется повторный импорт. При потере телефона отзови устройство целиком.")) return;
+          if (!reset && device.has_subscription_link && !window.confirm("Заменить прежнюю ссылку подписки? Для обновления списка серверов на устройстве потребуется новая ссылка.")) return;
           void vpnAccessAction(async () => {
             clearVpnAccessLink();
-            const data = await toolRequest(`/v1/vpn/devices/${device.id}/subscription-link`, "POST", {});
+            const data = await toolRequest(`/v1/vpn/devices/${device.id}/${reset ? "reset-profiles" : "subscription-link"}`, "POST", {});
             const url = new URL(data.url);
             if (url.protocol !== "https:" || url.origin !== location.origin || url.hash ||
                 !/^\/v1\/vpn\/sub\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ||
@@ -157,7 +158,16 @@ function renderVpnAccessDevices(data) {
             await refreshVpnAccessDevices();
           });
         };
+        issue.onclick = () => requestLink(false);
         row.append(issue);
+        if (device.has_subscription_link) {
+          const reset = document.createElement("button");
+          reset.type = "button";
+          reset.textContent = "Сменить ключи профиля";
+          reset.disabled = vpnAccessBusy;
+          reset.onclick = () => requestLink(true);
+          row.append(reset);
+        }
       }
       const revoke = document.createElement("button");
       revoke.type = "button";

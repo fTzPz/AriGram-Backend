@@ -233,6 +233,7 @@ const guardSignalNames = {
   PAYMENT_REQUEST: "Предложение внести предоплату или комиссию.",
   URGENCY: "Попытка поторопить получателя.",
   EXECUTABLE_REQUEST: "Предложение скачать или запустить исполняемый файл.",
+  REMOTE_ACCESS_REQUEST: "Предложение установить программу удалённого управления или передать доступ к устройству.",
   QR_LOGIN: "Предложение авторизоваться через QR-код.",
 };
 tool("guard-message-form").addEventListener("submit", async event => {

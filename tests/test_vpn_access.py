@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from arigram.main import SESSION, create_app
-from arigram.network_checks import MAX_AGE, ORBIT_ACCEPT, SERVICES_ACCEPT
+from arigram.network_checks import GAMES_ACCEPT, MAX_AGE, ORBIT_ACCEPT, SERVICES_ACCEPT
 from arigram.store import Store, digest
 from arigram.subscriptions import authorize_checkout, create_order, record_payment
 from arigram.vpn_access import GRANT_SECONDS, LEASE_SECONDS
@@ -584,6 +584,39 @@ class ManagedVPNTests(unittest.TestCase):
         self.assertEqual(self.client.get(link["url"], params={"format": "html"}).status_code, 422)
         self.assertEqual(self.client.get("/v1/vpn/devices").json()["devices"][0]["state"], "ready")
 
+    def test_games_require_independent_fresh_results_for_the_current_node_and_network(self):
+        link = self.link(self.create()["id"])
+        lease = self.lease()
+        self.assertEqual(self.ack(lease).status_code, 200)
+        report = self.path.with_name("games.json")
+        base = {"node_id": "free-eu", "revision": lease["configuration_digest"], "network": "wifi",
+                "scenario": "minecraft", "observed_at": self.now - 2, "passed": True}
+        report.write_text(json.dumps([
+            base,
+            {**base, "network": "mts_mobile", "scenario": "microsoft"},
+            {**base, "scenario": "microsoft", "passed": False},
+            {**base, "network": "yota_mobile", "observed_at": self.now - MAX_AGE},
+            {**base, "network": "t2_mobile", "revision": "0"*64},
+            {**base, "network": "beeline_mobile", "observed_at": self.now + 1},
+            {**base, "network": "megafon_mobile", "scenario": "gaming"},
+            {**base, "network": "other_mobile"},
+            {**base, "network": "other_mobile", "passed": False},
+            {**base, "scenario": "discord"},
+        ]))
+        client = self.client_for(USER, self.new_app(ARIVPN_NETWORK_CHECKS_FILE=str(report)))
+        def get(accept):
+            return client.get(link["url"], params={"format": "arigram"}, headers={"Accept": accept}).json()
+        current = get(", ".join((GAMES_ACCEPT, SERVICES_ACCEPT, ORBIT_ACCEPT, "application/json")))
+        self.assertEqual(current["version"], 4)
+        self.assertEqual(current, get(GAMES_ACCEPT))
+        self.assertEqual(current["servers"][0]["checks"], {
+            "wifi": ["discord", "minecraft"], "mts_mobile": ["microsoft"], "megafon_mobile": ["gaming"]})
+        self.assertEqual(current["servers"][0]["checks_until"], self.now - 2 + MAX_AGE)
+        self.assertEqual(get(SERVICES_ACCEPT)["servers"][0]["checks"],
+                         {"wifi": ["discord"], "megafon_mobile": ["gaming"]})
+        self.assertEqual(get(ORBIT_ACCEPT)["servers"][0]["checks"], {"megafon_mobile": ["gaming"]})
+        self.assertNotIn("checks", get("application/json")["servers"][0])
+
     def test_node_authorization_ack_bounds_and_csrf_scope(self):
         lease = self.lease()
         path = "/v1/vpn/nodes/free-eu/ack"
@@ -638,6 +671,48 @@ class ManagedVPNTests(unittest.TestCase):
         result = wrong_key.get("/v1/vpn/nodes/free-eu/lease", headers={"Authorization": "Bearer " + NODE_TOKENS["free-eu"]})
         self.assertEqual(result.status_code, 503)
         self.assertNotIn(credential, result.text)
+
+    def test_reset_profiles_rotates_credentials_only_for_owned_device(self):
+        first = self.create()
+        original = self.link(first["id"])
+        other = self.client_for(OTHER)
+        other_link = self.link(self.create(other)["id"], other)
+        lease = self.lease()
+        self.assertEqual(self.ack(lease).status_code, 200)
+        def identity(link):
+            response = self.client.get(link["url"], params={"format": "plain"})
+            self.assertEqual(response.status_code, 200)
+            return urlsplit(response.text.strip()).username
+        before, unaffected = identity(original), identity(other_link)
+        path = f"/v1/vpn/devices/{first['id']}/reset-profiles"
+        self.assertEqual(other.post(path).status_code, 404)
+        self.assertEqual(self.client.post(path, headers={"Origin": "https://different.example"}).status_code, 403)
+        self.assertEqual(identity(original), before)
+        result = self.client.post(path)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.assertNotIn(before, result.text)
+        self.assertEqual(result.json()["state"], "pending")
+        self.assertEqual(self.client.get(original["url"]).status_code, 401)
+        self.assertEqual(self.client.get(result.json()["url"]).status_code, 503)
+        self.assertEqual(self.ack(lease).status_code, 409)
+        updated = self.lease()
+        self.assertNotIn(before, str(updated["clients"]))
+        self.assertEqual(self.ack(updated).status_code, 200)
+        self.assertNotEqual(identity(result.json()), before)
+        self.assertEqual(identity(other_link), unaffected)
+
+    def test_reset_then_revoke_remembers_outstanding_lease(self):
+        device = self.create()["id"]
+        self.link(device)
+        self.ack(self.lease())
+        path = f"/v1/vpn/devices/{device}"
+        self.assertEqual(self.client.post(path + "/reset-profiles").status_code, 200)
+        self.assertEqual(self.client.delete(path).status_code, 202)
+        self.assertEqual(self.client.post(path + "/reset-profiles").status_code, 404)
+        self.assertEqual(self.client.get("/v1/vpn/devices").json()["devices"][0]["state"], "revocation_pending")
+        self.now += LEASE_SECONDS
+        self.assertEqual(self.client.get("/v1/vpn/devices").json()["devices"][0]["state"], "revoked")
 
     def test_rotation_invalidates_old_url_and_preserves_device_credential(self):
         device = self.create()

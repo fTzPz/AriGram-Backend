@@ -345,7 +345,7 @@ class ManagedVPN:
                    (device_id, token_digest, expires_at))
         return {"device_id": device_id, "expires_at": expires_at, "state": "pending"}
 
-    def issue_link(self, user_id: int, device_id: str, now: int) -> dict:
+    def issue_link(self, user_id: int, device_id: str, now: int, *, reset_profiles: bool = False) -> dict:
         self.require_configured()
         with self.store.transaction(write=True) as db:
             row = self._owned(db, user_id, device_id)
@@ -358,6 +358,18 @@ class ManagedVPN:
             eligible_ids = self._eligible_device_ids(db, user_id, account)
             if device_id not in eligible_ids:
                 raise DeviceLimit
+            if reset_profiles:
+                # A URL renewal alone leaves downloaded profiles valid. Rotate every
+                # node credential, including temporarily offline or removed nodes.
+                # Preserve last_lease_expires_at so an immediate revoke still waits
+                # for the longest outstanding lease. All writes are atomic.
+                ids = db.execute("SELECT node_id FROM vpn_access_credentials WHERE device_id = ?",
+                                 (device_id,)).fetchall()
+                for item in ids:
+                    payload = json.dumps({"device_id": device_id, "node_id": item["node_id"],
+                                          "id": str(uuid.uuid4())}).encode()
+                    db.execute("UPDATE vpn_access_credentials SET ciphertext = ? WHERE device_id = ? AND node_id = ?",
+                               (self.cipher.encrypt(payload), device_id, item["node_id"]))
             token, expires_at = self._issue_grant(db, device_id, now)
             db.execute("UPDATE vpn_native_subscriptions SET has_subscription_link = 1 WHERE device_id = ?", (device_id,))
             desired = {node.id: self._desired(db, node, now) for node in allowed}

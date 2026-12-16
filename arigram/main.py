@@ -25,7 +25,7 @@ from arigram.identity import (
     OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
     TelegramCodeFlow, TelegramIdentity, telegram_id,
 )
-from arigram.network_checks import NetworkChecks, wants_orbit, wants_services
+from arigram.network_checks import NetworkChecks, wants_games, wants_orbit, wants_services
 from arigram.request_security import RequestSecurityMiddleware, origin_key
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, TrialUnavailable, start_trial, status, trial_window
@@ -633,7 +633,7 @@ def create_app() -> FastAPI:
         now = int(time.time())
         profile = managed_vpn.native_subscription(native_token(request), now)
         accept = request.headers.get("accept", "")
-        return network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept)) if wants_orbit(accept) else profile
+        return network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept)) if wants_orbit(accept) else profile
 
     @app.delete("/v1/vpn/native/subscription", status_code=202)
     def vpn_native_logout(request: Request):
@@ -655,6 +655,11 @@ def create_app() -> FastAPI:
     def vpn_subscription_link(device_id: vpn_access.DeviceId, request: Request):
         return managed_vpn.issue_link(session(request)["telegram_id"], device_id, int(time.time()))
 
+    @app.post("/v1/vpn/devices/{device_id}/reset-profiles")
+    def vpn_reset_profiles(device_id: vpn_access.DeviceId, request: Request):
+        return managed_vpn.issue_link(session(request)["telegram_id"], device_id, int(time.time()),
+                                      reset_profiles=True)
+
     @app.delete("/v1/vpn/devices/{device_id}", status_code=202)
     def vpn_revoke_device(device_id: vpn_access.DeviceId, request: Request):
         return managed_vpn.revoke_device(session(request)["telegram_id"], device_id, int(time.time()))
@@ -668,7 +673,7 @@ def create_app() -> FastAPI:
         if format == "arigram":
             accept = request.headers.get("accept", "")
             if wants_orbit(accept):
-                profile = network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept))
+                profile = network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept))
             return JSONResponse(profile, headers=headers)
         return Response(vpn_profiles.subscription_text(profile["servers"], plain=format == "plain"),
                         media_type="text/plain", headers=headers)

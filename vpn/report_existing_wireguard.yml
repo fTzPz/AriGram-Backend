@@ -1,0 +1,67 @@
+---
+- name: Add health reporting to an existing WireGuard instance
+  hosts: arivpn_health_only
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Require an explicitly selected remote Debian-family WireGuard node
+      ansible.builtin.assert:
+        that:
+          - "ansible_connection | default('ssh') in ['ssh', 'paramiko']"
+          - ansible_facts.os_family == "Debian"
+          - ansible_facts.service_mgr == "systemd"
+          - arivpn_port is integer
+          - 1 <= arivpn_port <= 65535
+
+    - name: Validate the existing node's reporting configuration
+      ansible.builtin.include_role:
+        name: arivpn_node
+        tasks_from: validate_health
+
+    - name: Check that the existing WireGuard service is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, "wg-quick@ari0.service"]
+      changed_when: false
+      check_mode: false
+
+    - name: Read the active WireGuard listening port
+      ansible.builtin.command:
+        argv: [wg, show, ari0, listen-port]
+      register: existing_wireguard_port
+      changed_when: false
+      check_mode: false
+
+    - name: Read IPv4 forwarding state
+      ansible.builtin.slurp:
+        src: /proc/sys/net/ipv4/ip_forward
+      register: existing_ipv4_forwarding
+
+    - name: Read active WireGuard interface state
+      ansible.builtin.command:
+        argv: [ip, -j, link, show, up, dev, ari0]
+      register: existing_wireguard_link
+      changed_when: false
+      check_mode: false
+
+    - name: Verify that the existing interface is ready for local reporting
+      ansible.builtin.assert:
+        that:
+          - existing_wireguard_port.stdout | trim == arivpn_port | string
+          - existing_ipv4_forwarding.content | b64decode | trim == '1'
+          - existing_wireguard_link.stdout | from_json | length == 1
+
+    - name: Check the configured Backend over HTTPS without sending credentials
+      ansible.builtin.uri:
+        url: "{{ arivpn_health.backend_origin }}/health"
+        follow_redirects: none
+        status_code: 200
+        timeout: 10
+        use_netrc: false
+      check_mode: false
+
+    - name: Install only WireGuard health reporting
+      ansible.builtin.include_role:
+        name: arivpn_node
+        tasks_from: health
+      when: not ansible_check_mode

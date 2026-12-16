@@ -10,11 +10,13 @@ from arigram.vpn_profiles import VlessNode, configuration_digest
 
 ORBIT_ACCEPT = "application/vnd.arivpn.orbit+json"
 SERVICES_ACCEPT = "application/vnd.arivpn.orbit.services+json"
+GAMES_ACCEPT = "application/vnd.arivpn.orbit.games+json"
+GAME_SCENARIOS = frozenset({"minecraft", "microsoft"})
 SERVICE_SCENARIOS = frozenset({"chatgpt", "tiktok", "discord", "telegram"})
 MAX_AGE = 7 * 86400
 MAX_FILE_BYTES = 2 * 1024 * 1024
 Network = Literal["wifi", "t2_mobile", "mts_mobile", "beeline_mobile", "megafon_mobile", "yota_mobile", "other_mobile"]
-Scenario = Literal["access", "youtube", "messengers", "fast", "gaming", "chatgpt", "tiktok", "discord", "telegram"]
+Scenario = Literal["access", "youtube", "messengers", "fast", "gaming", "chatgpt", "tiktok", "discord", "telegram", "minecraft", "microsoft"]
 
 
 class Observation(BaseModel):
@@ -29,11 +31,15 @@ class Observation(BaseModel):
 
 
 def wants_orbit(accept: str) -> bool:
-    return bool({ORBIT_ACCEPT, SERVICES_ACCEPT} & {part.strip().lower() for part in accept.split(",")})
+    return bool({ORBIT_ACCEPT, SERVICES_ACCEPT, GAMES_ACCEPT} & {part.strip().lower() for part in accept.split(",")})
 
 
 def wants_services(accept: str) -> bool:
-    return SERVICES_ACCEPT in {part.strip().lower() for part in accept.split(",")}
+    return bool({SERVICES_ACCEPT, GAMES_ACCEPT} & {part.strip().lower() for part in accept.split(",")})
+
+
+def wants_games(accept: str) -> bool:
+    return GAMES_ACCEPT in {part.strip().lower() for part in accept.split(",")}
 
 
 class NetworkChecks:
@@ -58,12 +64,14 @@ class NetworkChecks:
                     record.observed_at == previous.observed_at and not record.passed):
                 node[key] = record
 
-    def for_node(self, node: VlessNode, now: int, *, services: bool = False) -> tuple[dict[str, list[str]], int]:
+    def for_node(self, node: VlessNode, now: int, *, services: bool = False, games: bool = False) -> tuple[dict[str, list[str]], int]:
         report: dict[str, list[str]] = {}
         expires_at = 0
         latest = self.observations.get((node.id, configuration_digest(node)), {})
         for (network, scenario), record in sorted(latest.items()):
-            if scenario in SERVICE_SCENARIOS and not services:
+            if scenario in GAME_SCENARIOS and not games:
+                continue
+            if scenario in SERVICE_SCENARIOS and not (services or games):
                 continue
             if record.passed and now - MAX_AGE < record.observed_at <= now:
                 report.setdefault(network, []).append(scenario)
@@ -71,9 +79,9 @@ class NetworkChecks:
                 expires_at = min(expires_at, deadline) if expires_at else deadline
         return report, expires_at
 
-    def manifest(self, manifest: dict, nodes: dict[str, VlessNode], now: int, *, services: bool = False) -> dict:
+    def manifest(self, manifest: dict, nodes: dict[str, VlessNode], now: int, *, services: bool = False, games: bool = False) -> dict:
         servers = []
         for entry in manifest["servers"]:
-            checks, checks_until = self.for_node(nodes[entry["id"]], now, services=services)
+            checks, checks_until = self.for_node(nodes[entry["id"]], now, services=services, games=games)
             servers.append({**entry, "checks": checks, "checks_until": checks_until})
-        return {**manifest, "version": 3 if services else 2, "servers": servers}
+        return {**manifest, "version": 4 if games else 3 if services else 2, "servers": servers}
