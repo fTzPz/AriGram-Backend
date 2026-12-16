@@ -134,6 +134,23 @@ async function confirmVpnNode(context, expectedClients) {
   return lease;
 }
 
+async function activateWhenConfirmed(page, context, row, count) {
+  await confirmVpnNode(context, count - 1);
+  const pending = page.waitForResponse(r => r.url().endsWith("/activate"));
+  await row.getByRole("button", {name: "Создать ссылку", exact: true}).click();
+  const reserved = await pending;
+  assert.equal(reserved.status(), 202);
+  assert.ok(!("url" in await reserved.json()));
+  await expectText(page, "#vpn-access-status", "Узел ещё не подтвердил профиль");
+  assert.ok(await page.locator("#vpn-access-link-panel").isHidden());
+  assert.equal(await page.locator("#vpn-access-link").inputValue(), "");
+  const lease = await confirmVpnNode(context, count);
+  const confirmed = page.waitForResponse(r => r.url().endsWith("/activate"));
+  await row.getByRole("button", {name: "Создать ссылку", exact: true}).click();
+  assert.equal((await confirmed).status(), 200);
+  return lease;
+}
+
 async function checkVpnSubscriptions(page, context) {
   await expectText(page, "#vpn-access-limit", "Лимит профилей устройств: 1");
   await page.locator("#vpn-device-name").fill("Мой Android <test>");
@@ -143,13 +160,10 @@ async function checkVpnSubscriptions(page, context) {
   assert.equal(await page.locator("#vpn-access-devices test").count(), 0);
   const device = page.locator("#vpn-access-devices li[data-device-id]").first();
   const deviceId = await device.getAttribute("data-device-id");
-  await device.getByRole("button", {name: "Создать ссылку", exact: true}).click();
+  const lease = await activateWhenConfirmed(page, context, device, 1);
   await expectText(page, "#vpn-access-link-status", "Ссылка показана только сейчас");
   const firstLink = await page.locator("#vpn-access-link").inputValue();
   assert.match(firstLink, /^https:\/\/127\.0\.0\.1:18443\/v1\/vpn\/sub\/[A-Za-z0-9_-]{43}$/);
-  const pending = await context.request.get(firstLink);
-  assert.equal(pending.status(), 503, "An unconfirmed node must not be advertised as usable");
-  const lease = await confirmVpnNode(context, 1);
   await page.locator("#vpn-access-refresh").click();
   await expectText(page, "#vpn-access-devices", "Доступ настроен на серверах · узлов: 1");
   const download = await context.request.get(firstLink);
@@ -278,14 +292,14 @@ async function checkVpnPairing(page, context) {
   }
 }
 
-async function addPaidVpnDevice(page, name) {
+async function addPaidVpnDevice(page, name, count) {
   await page.locator("#vpn-device-name").fill(name);
   const created = page.waitForResponse(response =>
     response.url() === origin + "/v1/vpn/devices" && response.request().method() === "POST");
   await page.locator("#vpn-access-create button").click();
   const device = await (await created).json();
   const row = page.locator(`[data-device-id="${device.id}"]`);
-  await row.getByRole("button", {name: "Создать ссылку", exact: true}).click();
+  await activateWhenConfirmed(page, page.context(), row, count);
   await expectText(page, "#vpn-access-link-status", "Ссылка показана только сейчас");
   await expectText(page, `[data-device-id="${device.id}"] [data-vpn-link-expiry]`, "Отдельно от Premium");
   return device.id;
@@ -343,8 +357,9 @@ async function check(browser) {
   await checkVpnPairing(page, context);
 
   let linkIssuances = 0;
-  page.on("request", request => {
-    if (request.method() === "POST" && /\/v1\/vpn\/devices\/[a-f0-9]{32}\/subscription-link$/.test(request.url())) {
+  page.on("response", response => {
+    const request = response.request();
+    if (response.status() === 200 && request.method() === "POST" && /\/v1\/vpn\/devices\/[a-f0-9]{32}\/(activate|subscription-link)$/.test(request.url())) {
       ++linkIssuances;
     }
   });
@@ -369,8 +384,8 @@ async function check(browser) {
   await expectText(page, "#vpn-access-limit", "Лимит профилей устройств: 3");
   await expectText(page, "#stars-list", "25 Stars");
   assert.equal(linkIssuances, 0, "A payment must not create a secret VPN link implicitly");
-  await addPaidVpnDevice(page, "Оплаченный Android");
-  await addPaidVpnDevice(page, "Оплаченный Windows");
+  await addPaidVpnDevice(page, "Оплаченный Android", 1);
+  await addPaidVpnDevice(page, "Оплаченный Windows", 2);
   await confirmVpnNode(context, 2);
   await page.locator("#vpn-access-refresh").click();
   const beforeRefundLink = await page.locator("#vpn-access-link").inputValue();
@@ -430,7 +445,7 @@ async function check(browser) {
   await expectText(page, "#status", "Premium до");
   await expectText(page, "#vpn-access-limit", "Лимит профилей устройств: 3");
   assert.equal(await page.locator("#vpn-access-devices li").filter({hasText: "Устройство вне лимита"}).count(), 0);
-  await addPaidVpnDevice(page, "Третье устройство");
+  await addPaidVpnDevice(page, "Третье устройство", 3);
   const heldLink = await page.locator("#vpn-access-link").inputValue();
   const beforeRefund = await fixtureRequest(context, "/v1/vpn/devices");
   const linkExpiries = beforeRefund.devices.map(device => [device.id, device.subscription_expires_at]);

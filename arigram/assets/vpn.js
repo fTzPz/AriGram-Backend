@@ -146,7 +146,7 @@ function renderVpnAccessDevices(data) {
             const data = await toolRequest(`/v1/vpn/devices/${device.id}/${reset ? "reset-profiles" : (device.has_subscription_link || device.native_subscription_expires_at) ? "subscription-link" : "activate"}`, "POST", {});
             if (data.state === "pending" && !data.url) {
               await refreshVpnAccessDevices();
-              window.alert("Узел ещё не подтвердил профиль. Через 15 секунд нажмите «Создать ссылку» ещё раз. Резерв действует 10 минут.");
+              vpnAccess("vpn-access-status").textContent = "Узел ещё не подтвердил профиль. Через 15 секунд нажмите «Создать ссылку» ещё раз. Резерв действует 10 минут.";
               return;
             }
             const url = new URL(data.url);
