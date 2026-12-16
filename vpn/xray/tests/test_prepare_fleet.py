@@ -47,3 +47,25 @@ class PrepareFleetTests(unittest.TestCase):
         for bad in ("127.0.0.1", "10.0.0.1", "192.0.2.1", "localhost", "vpn.invalid", "host/path"):
             with self.assertRaises(ValueError):
                 public_host(bad)
+
+    def test_first_node_guard(self):
+        from vpn.xray.prepare_fleet import check_first_node
+        first = self.fixture()
+        with self.assertRaises(ValueError):
+            check_first_node(first, [])
+        first["nodes"].pop()
+        check_first_node(first, [])
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / "one"
+            prepare(first, out, authorized=True)
+            current = json.loads((out / "catalog.json").read_text())
+            with self.assertRaises(ValueError):
+                check_first_node(first, current)
+            first["nodes"][0]["country"] = "SE"
+            with self.assertRaises(ValueError):
+                check_first_node(first, current)
+            first["nodes"][0]["host"] = "se.example.com"
+            check_first_node(first, current)
+            first["nodes"][0]["tier"] = "PREMIUM"
+            with self.assertRaises(ValueError):
+                check_first_node(first, current)

@@ -143,7 +143,12 @@ function renderVpnAccessDevices(data) {
           if (!reset && device.has_subscription_link && !window.confirm("Заменить прежнюю ссылку подписки? Для обновления списка серверов на устройстве потребуется новая ссылка.")) return;
           void vpnAccessAction(async () => {
             clearVpnAccessLink();
-            const data = await toolRequest(`/v1/vpn/devices/${device.id}/${reset ? "reset-profiles" : "subscription-link"}`, "POST", {});
+            const data = await toolRequest(`/v1/vpn/devices/${device.id}/${reset ? "reset-profiles" : (device.has_subscription_link || device.native_subscription_expires_at) ? "subscription-link" : "activate"}`, "POST", {});
+            if (data.state === "pending" && !data.url) {
+              await refreshVpnAccessDevices();
+              window.alert("Узел ещё не подтвердил профиль. Через 15 секунд нажмите «Создать ссылку» ещё раз. Резерв действует 10 минут.");
+              return;
+            }
             const url = new URL(data.url);
             if (url.protocol !== "https:" || url.origin !== location.origin || url.hash ||
                 !/^\/v1\/vpn\/sub\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ||

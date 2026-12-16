@@ -25,7 +25,7 @@ from arigram.identity import (
     OIDC_CALLBACK, REQUIRED_CLAIMS, CodeExchangeError, LoginChallengeError,
     TelegramCodeFlow, TelegramIdentity, telegram_id,
 )
-from arigram.network_checks import NetworkChecks, wants_games, wants_orbit, wants_services
+from arigram.network_checks import NetworkChecks, wants_games, wants_orbit, wants_services, wants_streaming
 from arigram.request_security import RequestSecurityMiddleware, origin_key
 from arigram.store import LOGIN_CHALLENGE_TTL, Store
 from arigram.subscriptions import PREMIUM_TERM_DAYS, OrderMismatch, TrialUnavailable, start_trial, status, trial_window
@@ -541,6 +541,11 @@ def create_app() -> FastAPI:
         control_session(request)
         return {"servers": catalog.list(store, int(time.time()), control=True)}
 
+    @app.get("/v1/control/vpn/managed")
+    def managed_node_status(request: Request):
+        control_session(request)
+        return {"nodes": managed_vpn.node_status(int(time.time()))}
+
     @app.post("/v1/vpn/health/{node_id}")
     def vpn_health(node_id: NodeId, report: Report, request: Request):
         node = catalog.authenticate(node_id, request.headers.get("authorization", ""))
@@ -633,7 +638,7 @@ def create_app() -> FastAPI:
         now = int(time.time())
         profile = managed_vpn.native_subscription(native_token(request), now)
         accept = request.headers.get("accept", "")
-        return network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept)) if wants_orbit(accept) else profile
+        return network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept), streaming=wants_streaming(accept)) if wants_orbit(accept) else profile
 
     @app.delete("/v1/vpn/native/subscription", status_code=202)
     def vpn_native_logout(request: Request):
@@ -650,6 +655,16 @@ def create_app() -> FastAPI:
     @app.patch("/v1/vpn/devices/{device_id}")
     def vpn_rename_device(device_id: vpn_access.DeviceId, body: vpn_access.DeviceName, request: Request):
         return managed_vpn.rename_device(session(request)["telegram_id"], device_id, body)
+
+    @app.post("/v1/vpn/devices/{device_id}/activate")
+    def vpn_activate(device_id: vpn_access.DeviceId, request: Request):
+        try:
+            result = managed_vpn.activate_link(session(request)["telegram_id"], device_id, int(time.time()))
+        except vpn_access.LinkExists:
+            raise HTTPException(409, "Existing subscription requires explicit renewal") from None
+        if result["state"] == "pending":
+            return JSONResponse(result, status_code=202, headers={"Retry-After": str(result["retry_after"])})
+        return result
 
     @app.post("/v1/vpn/devices/{device_id}/subscription-link")
     def vpn_subscription_link(device_id: vpn_access.DeviceId, request: Request):
@@ -673,7 +688,7 @@ def create_app() -> FastAPI:
         if format == "arigram":
             accept = request.headers.get("accept", "")
             if wants_orbit(accept):
-                profile = network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept))
+                profile = network_checks.manifest(profile, managed_vpn.nodes, now, services=wants_services(accept), games=wants_games(accept), streaming=wants_streaming(accept))
             return JSONResponse(profile, headers=headers)
         return Response(vpn_profiles.subscription_text(profile["servers"], plain=format == "plain"),
                         media_type="text/plain", headers=headers)

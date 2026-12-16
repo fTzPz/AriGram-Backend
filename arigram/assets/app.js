@@ -599,6 +599,20 @@ async function loadVpnNodes() {
     const {servers} = await response.json();
     vpnNodes.replaceChildren();
     vpnStatus.textContent = servers.length ? "" : "В каталоге пока нет настроенных узлов.";
+    const managed = await api("/v1/control/vpn/managed");
+    if (managed.ok) {
+      const {nodes} = await managed.json();
+      const labels = {awaiting_lease:"Ожидаем подключения агента", expired:"Срок синхронизации истёк",
+        awaiting_ack:"Ожидаем подтверждения", negative_ack:"Узел сообщил об ошибке",
+        stale_ack:"Подтверждение устарело", revision_changed:"Ожидаем применения изменений",
+        confirmed:"Узел подтвердил конфигурацию"};
+      if (nodes.length) vpnStatus.textContent = "";
+      for (const node of nodes) {
+        const item = document.createElement("li");
+        item.textContent = [node.id, node.country, node.tier, labels[node.phase] || "Нет данных"].join(" · ");
+        vpnNodes.append(item);
+      }
+    }
     for (const server of servers) {
       const item = document.createElement("li");
       const label = document.createElement("strong");

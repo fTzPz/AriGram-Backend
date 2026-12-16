@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from arigram.main import SESSION, create_app
-from arigram.network_checks import GAMES_ACCEPT, MAX_AGE, ORBIT_ACCEPT, SERVICES_ACCEPT
+from arigram.network_checks import GAMES_ACCEPT, MAX_AGE, ORBIT_ACCEPT, SERVICES_ACCEPT, STREAM_ACCEPT
 from arigram.store import Store, digest
 from arigram.subscriptions import authorize_checkout, create_order, record_payment
 from arigram.vpn_access import GRANT_SECONDS, LEASE_SECONDS
@@ -107,6 +107,49 @@ class ManagedVPNTests(unittest.TestCase):
         })
         self.assertEqual(requested.status_code, expected, requested.text)
         return requested, proof, token
+
+    def test_guarded_first_activation(self):
+        item = self.create()
+        url = "/v1/vpn/devices/" + item["id"] + "/activate"
+        self.assertEqual(self.client.post(url).status_code, 503)
+        self.assertEqual(self.client_for(OTHER).post(url).status_code, 404)
+        self.ack(self.lease())
+        for _ in range(2):
+            pending = self.client.post(url)
+            self.assertEqual(pending.status_code, 202)
+            self.assertNotIn("url", pending.json())
+        self.ack(self.lease(), False)
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.ack(self.lease())
+        self.now += LEASE_SECONDS + 1
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.ack(self.lease())
+        ready = self.client.post(url)
+        self.assertEqual(ready.status_code, 200)
+        self.assertIn("no-store", ready.headers["cache-control"])
+        self.assertEqual(self.client.post(url).status_code, 409)
+        self.assertEqual(self.client.get(ready.json()["url"]).status_code, 200)
+        self.client.delete("/v1/vpn/devices/" + item["id"])
+        self.assertEqual(self.client.get(ready.json()["url"]).status_code, 401)
+
+    def test_private_status_and_expiring_reservation(self):
+        from arigram.vpn_access import ManagedVPN
+        service = ManagedVPN(self.store, json.dumps(self.nodes), self.env["ARIGRAM_VPN_CREDENTIAL_KEY"], ORIGIN, FOUNDER)
+        path = "/v1/control/vpn/managed"
+        self.assertIn(self.client.get(path).status_code, [401,403])
+        status = lambda: service.node_status(self.now)[0]
+        self.assertEqual(set(status()), {"id", "tier", "country", "phase"})
+        self.assertEqual(status()["phase"], "awaiting_lease")
+        lease = self.lease()
+        self.assertEqual(status()["phase"], "awaiting_ack")
+        self.ack(lease)
+        self.assertEqual(status()["phase"], "confirmed")
+        url = "/v1/vpn/devices/" + self.create()["id"] + "/activate"
+        self.assertEqual(self.client.post(url).status_code, 202)
+        self.assertEqual(status()["phase"], "revision_changed")
+        self.now += 601
+        self.assertEqual(status()["phase"], "expired")
+        self.assertEqual(self.client.post(url).status_code, 503)
 
     def test_native_pairing_proof_browser_owner_and_node_ack(self):
         native = self.client_for(None)
@@ -594,6 +637,8 @@ class ManagedVPNTests(unittest.TestCase):
         report.write_text(json.dumps([
             base,
             {**base, "network": "mts_mobile", "scenario": "microsoft"},
+            {**base, "scenario": "streaming"},
+            {**base, "network": "t2_mobile", "scenario": "streaming", "passed": False},
             {**base, "scenario": "microsoft", "passed": False},
             {**base, "network": "yota_mobile", "observed_at": self.now - MAX_AGE},
             {**base, "network": "t2_mobile", "revision": "0"*64},
@@ -609,6 +654,10 @@ class ManagedVPNTests(unittest.TestCase):
         current = get(", ".join((GAMES_ACCEPT, SERVICES_ACCEPT, ORBIT_ACCEPT, "application/json")))
         self.assertEqual(current["version"], 4)
         self.assertEqual(current, get(GAMES_ACCEPT))
+        streaming = get(STREAM_ACCEPT)
+        self.assertEqual(streaming["version"], 5)
+        self.assertEqual(streaming["servers"][0]["checks"]["wifi"], ["discord", "minecraft", "streaming"])
+        self.assertNotIn("t2_mobile", streaming["servers"][0]["checks"])
         self.assertEqual(current["servers"][0]["checks"], {
             "wifi": ["discord", "minecraft"], "mts_mobile": ["microsoft"], "megafon_mobile": ["gaming"]})
         self.assertEqual(current["servers"][0]["checks_until"], self.now - 2 + MAX_AGE)

@@ -18,6 +18,7 @@ from arigram.config import https_origin
 
 LOCATIONS = {
     "DE": "Frankfurt", "NL": "Amsterdam", "FI": "Helsinki",
+    "PL": "Warsaw", "GB": "London", "JP": "Tokyo", "SG": "Singapore",
     "FR": "Paris", "SE": "Stockholm", "MK": "Skopje", "US": "New York",
 }
 FIELDS = {"country", "host", "ssh_host", "server_name", "target", "tier"}
@@ -96,11 +97,28 @@ def prepare(document: dict, output: Path, *, authorized: bool) -> int:
         raise
 
 
+def check_first_node(document, current):
+    """Stop before generating keys where an existing endpoint needs recovery."""
+    from pydantic import TypeAdapter
+    from arigram.vpn_profiles import VlessNode
+    rows = document["nodes"]
+    if not isinstance(rows, list) or len(rows) != 1 or rows[0]["tier"] != "FREE":
+        raise ValueError("one_free_node_required")
+    row = rows[0]
+    address = public_host(row["host"])
+    label = "arinode-" + row["country"].lower() + "-001"
+    for node in TypeAdapter(list[VlessNode]).validate_python(current):
+        if node.id == label or node.host.lower() == address or node.country == row["country"]:
+            raise ValueError("check_existing_node_first")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="Private JSON with real authorized hosts")
     parser.add_argument("--output", type=Path, required=True, help="New directory under an owner-only directory")
     parser.add_argument("--authorized-hosts", action="store_true")
+    parser.add_argument("--first-node", action="store_true", help="Require a single free node and check the existing catalog")
+    parser.add_argument("--current-catalog", type=Path, help="Local copy of ARIGRAM_VPN_ACCESS_NODES")
     args = parser.parse_args()
     try:
         fd = os.open(args.input, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -109,6 +127,16 @@ def main() -> int:
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
                 raise ValueError("private_input_required")
             document = strict_json(stream.read(1048577))
+        if args.first_node or args.current_catalog:
+            if not (args.current_catalog and args.first_node):
+                raise ValueError("Both --first-node and --current-catalog are required")
+            with os.fdopen(os.open(args.current_catalog, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                info = os.fstat(f.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) != 0o600):
+                    raise ValueError("private_catalog_required")
+                current = strict_json(f.read(1048577))
+            check_first_node(document, current)
         count = prepare(document, args.output, authorized=args.authorized_hosts)
         print(json.dumps({"status": "ENROLLMENT_PREPARED", "nodes": count, "deployed": False, "subscription_ready": False}))
         return 0

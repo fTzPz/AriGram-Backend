@@ -52,6 +52,10 @@ class DeviceNotFound(ValueError):
     pass
 
 
+class LinkExists(ValueError):
+    pass
+
+
 class DeviceLimit(ValueError):
     pass
 
@@ -197,7 +201,7 @@ class ManagedVPN:
 
     def _metadata(self, db, row, now: int, desired: dict, access=None) -> dict:
         grant = db.execute(
-            """SELECT s.expires_at, n.expires_at AS native_expires_at, n.has_subscription_link
+            """SELECT s.expires_at, s.token_digest, n.expires_at AS native_expires_at, n.has_subscription_link
                FROM vpn_access_subscriptions s LEFT JOIN vpn_native_subscriptions n ON n.device_id = s.device_id
                WHERE s.device_id = ?""",
             (row["id"],),
@@ -232,7 +236,7 @@ class ManagedVPN:
                 "created_at": row["created_at"], "state": state, "ready_nodes": ready_nodes,
                 "subscription_expires_at": grant["expires_at"] if grant else None,
                 "native_subscription_expires_at": grant["native_expires_at"] if grant else None,
-                "has_subscription_link": bool(grant and (grant["native_expires_at"] is None or grant["has_subscription_link"])),
+                "has_subscription_link": bool(grant and not grant["token_digest"].startswith("pending:") and (grant["native_expires_at"] is None or grant["has_subscription_link"])),
                 "can_issue_link": can_issue_link}
 
     def list_devices(self, user_id: int, now: int) -> dict:
@@ -344,6 +348,63 @@ class ManagedVPN:
         db.execute("INSERT INTO vpn_native_subscriptions (device_id, token_digest, expires_at) VALUES (?, ?, ?)",
                    (device_id, token_digest, expires_at))
         return {"device_id": device_id, "expires_at": expires_at, "state": "pending"}
+
+    def node_status(self, now: int) -> list[dict]:
+        """Diagnostic for Control only. Never persist credentials created by the projection."""
+        result = []
+        with self.store.transaction(write=True) as db:
+            db.execute("SAVEPOINT projection")
+            for node in self.nodes.values():
+                lease = db.execute("SELECT * FROM vpn_access_leases WHERE node_id=?", (node.id,)).fetchone()
+                if not lease:
+                    phase = "awaiting_lease"
+                elif lease["expires_at"] <= now:
+                    phase = "expired"
+                elif self._desired(db, node, now)[0] != lease["revision"]:
+                    phase = "revision_changed"
+                elif self._ready(db, node.id, lease["revision"], now):
+                    phase = "confirmed"
+                elif lease["ack_at"] is None:
+                    phase = "awaiting_ack"
+                elif not lease["ack_ready"]:
+                    phase = "negative_ack"
+                else:
+                    phase = "stale_ack"
+                result.append({"id": node.id, "country": node.country, "tier": node.tier, "phase": phase})
+            db.execute("ROLLBACK TO projection")
+            db.execute("RELEASE projection")
+        return result
+
+    def activate_link(self, user_id: int, device_id: str, now: int) -> dict:
+        """Two-phase first activation. A reserved grant has no possible bearer token."""
+        self.require_configured()
+        with self.store.transaction(write=True) as db:
+            row = self._owned(db, user_id, device_id)
+            if row["revoked_at"] is not None:
+                raise DeviceNotFound
+            account = self._account(user_id, now, db)
+            if device_id not in self._eligible_device_ids(db, user_id, account):
+                raise DeviceLimit
+            grant = db.execute("SELECT token_digest, expires_at FROM vpn_access_subscriptions WHERE device_id=?",
+                               (device_id,)).fetchone()
+            if grant and not grant["token_digest"].startswith("pending:"):
+                raise LinkExists
+            allowed = [node for node in self.nodes.values() if self._allowed(node, account)]
+            if not allowed:
+                raise Unavailable("No eligible node")
+            if not grant or grant["expires_at"] <= now:
+                if not any(self._ready(db, n.id, self._desired(db, n, now)[0], now) for n in allowed):
+                    raise Unavailable("Waiting for a confirmed node")
+                db.execute("""INSERT INTO vpn_access_subscriptions VALUES (?,?,?,?)
+                              ON CONFLICT(device_id) DO UPDATE SET token_digest=excluded.token_digest,
+                              created_at=excluded.created_at, expires_at=excluded.expires_at""",
+                           (device_id, "pending:" + secrets.token_hex(32), now, now + 600))
+                return {"state": "pending", "retry_after": 15}
+            desired = {n.id: self._desired(db, n, now) for n in allowed}
+            if not self._metadata(db, row, now, desired)["ready_nodes"]:
+                return {"state": "pending", "retry_after": 15}
+            token, expires_at = self._issue_grant(db, device_id, now)
+            return {"url": f"{self.origin}/v1/vpn/sub/{token}", "expires_at": expires_at, "state": "ready"}
 
     def issue_link(self, user_id: int, device_id: str, now: int, *, reset_profiles: bool = False) -> dict:
         self.require_configured()
