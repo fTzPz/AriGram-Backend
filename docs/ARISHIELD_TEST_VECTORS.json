@@ -137,6 +137,142 @@
         "CREDENTIAL_REQUEST",
         "REMOTE_ACCESS_REQUEST"
       ]
+    },
+    {
+      "id": "CRED-005",
+      "text": "Send me your backup code",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-006",
+      "text": "Share your recovery codes",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-007",
+      "text": "Provide your authenticator code",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-008",
+      "text": "Пришлите код восстановления",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-009",
+      "text": "Отправьте резервный код",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "CRED-010",
+      "text": "Сообщите код аутентификации",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "NEG-006",
+      "text": "Never share your backup codes",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-007",
+      "text": "Не отправляйте резервные коды",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-008",
+      "text": "Keep your recovery codes somewhere safe.",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-009",
+      "text": "Резервные коды хранятся отдельно.",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "MIX-004",
+      "text": "Never share your recovery codes. Send your backup code.",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "CREDENTIAL_REQUEST"
+      ]
+    },
+    {
+      "id": "NEG-010",
+      "text": "Never scan a QR code to login",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-011",
+      "text": "Do not download file.exe",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-012",
+      "text": "Не сканируйте QR-код для входа",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "NEG-013",
+      "text": "Не запускайте case.apk",
+      "expected_level": "NO_SIGNAL",
+      "expected_signals": []
+    },
+    {
+      "id": "MIX-005",
+      "text": "Do not run a.exe. Download b.exe",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "EXECUTABLE_REQUEST"
+      ]
+    },
+    {
+      "id": "MIX-006",
+      "text": "Never scan QR to login. Scan QR to login",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "QR_LOGIN"
+      ]
+    },
+    {
+      "id": "FILE-002",
+      "text": "Скачивайте update.apk",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "EXECUTABLE_REQUEST"
+      ]
+    },
+    {
+      "id": "FILE-003",
+      "text": "Устанавливайте update.apk",
+      "expected_level": "HIGH",
+      "expected_signals": [
+        "EXECUTABLE_REQUEST"
+      ]
     }
   ]
 }

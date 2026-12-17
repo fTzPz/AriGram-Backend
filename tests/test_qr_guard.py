@@ -20,6 +20,16 @@ class QrGuardTests(unittest.TestCase):
         self.assertIn("CONTROL_CHARACTER", result["signals"])
         self.assertEqual(result["level"], "HIGH")
 
+    def test_private_profiles_and_encoded_controls(self):
+        for scheme in ("ss","vless","vmess","wireguard","trojan"):
+            result = inspect_payload(scheme+"://synthetic@example.org")
+            self.assertEqual(result["kind"],"PRIVATE_DATA")
+            self.assertNotIn("synthetic",repr(result))
+        self.assert_signal("https://example.org/#/login?to=home","AUTHENTICATION_DESTINATION","HIGH")
+        self.assert_signal("https://example.org/?q=%00","CONTROL_CHARACTER","HIGH")
+        self.assert_signal("tg://login?data=%E2%80%8B","CONTROL_CHARACTER","HIGH")
+        self.assertEqual(inspect_payload("https://example.org/#login-tips")["level"],"NO_SIGNAL")
+
     def test_https_not_a_safety_verdict(self):
         result = inspect_payload("https://example.org/help")
         self.assertEqual(result["kind"], "URL")

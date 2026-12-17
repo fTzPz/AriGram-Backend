@@ -72,6 +72,10 @@ def inspect_payload(value: str) -> dict:
         port = parts.port
     except (ValueError, UnicodeError):
         return _result("URL", signals + ["INVALID_URL"])
+    if scheme in {"vless", "vmess", "ss", "wireguard", "trojan"}:
+        return _result("PRIVATE_DATA", ["PRIVATE_PAYLOAD"])
+    if any(unicodedata.category(ch) in {"Cc", "Cf", "Cs"} for ch in unquote(text)):
+        signals.append("CONTROL_CHARACTER")
     if scheme in UNSAFE_SCHEMES:
         return _result("URL", signals + ["UNSAFE_SCHEME"])
     if scheme not in {"https", "http", ""}:
@@ -102,6 +106,6 @@ def inspect_payload(value: str) -> dict:
     decoded_path = unquote(parts.path)
     if any(unicodedata.category(ch) in {"Cc", "Cf", "Cs"} for ch in decoded_path):
         signals.append("CONTROL_CHARACTER")
-    if AUTH_PATH.search(decoded_path):
+    if AUTH_PATH.search(decoded_path) or AUTH_PATH.search(unquote(parts.fragment).partition('?')[0]):
         signals.append("AUTHENTICATION_DESTINATION")
     return _result("URL", signals)
