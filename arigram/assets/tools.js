@@ -256,30 +256,64 @@ tool("guard-message-form").addEventListener("submit", async event => {
   }
 });
 
-tool("ai-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const fields = event.currentTarget.elements;
-  const button = event.currentTarget.querySelector("button");
-  const status = tool("ai-status");
-  tool("ai-result").textContent = "";
-  button.disabled = true;
-  status.textContent = "AriAI обрабатывает запрос…";
-  try {
-    const {text} = await toolRequest("/v1/ai/assist", "POST", {
-      task: fields.task.value,
-      text: fields.text.value,
-      own_text: fields.own_text.checked,
-    });
-    fields.own_text.checked = false;
-    tool("ai-result").textContent = text;
-    status.textContent = "";
-  } catch (error) {
-    status.textContent = error.status === 429 ? "Дневной лимит AriAI исчерпан."
-      : error.status === 422 ? "Введите текст и подтвердите отправку."
-      : "AriAI сейчас недоступен.";
-  } finally {
-    button.disabled = false;
+const themeForm = tool("themes-form");
+const themeFields = ["accent", "surface", "bubble"];
+const themeURLs = [];
+function previewTheme() {
+  for (const url of themeURLs.splice(0)) URL.revokeObjectURL(url);
+  tool("themes-files").replaceChildren();
+  tool("themes-status").textContent = "";
+  const ctx = tool("themes-preview").getContext("2d");
+  const [accent, surface, bubble] = themeFields.map(k => themeForm.elements[k].value);
+  function paint(color, x, y, w, h, text) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    const [r, g, b] = color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255)
+      .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+    ctx.fillStyle = .2126 * r + .7152 * g + .0722 * b > .179 ? "#000" : "#fff";
+    ctx.font = "22px sans-serif";
+    ctx.fillText(text, x + 20, y + 34);
   }
+  paint(surface, 0, 0, 640, 200, "");
+  paint(accent, 0, 0, 640, 54, "AriGram");
+  paint(surface, 8, 63, 340, 54, "Привет! Встретимся в парке?");
+  paint(bubble, 362, 126, 260, 52, "Да, буду к шести.");
+}
+previewTheme();
+themeForm.addEventListener("input", previewTheme);
+tool("themes-file").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 64) throw new Error();
+    const text = await file.text();
+    if (!/^ARI1\n(?:#[\da-fA-F]{6}\n){3}$/.test(text)) throw new Error();
+    themeFields.forEach((key, index) => { themeForm.elements[key].value = text.split("\n")[index + 1]; });
+    previewTheme();
+  } catch { tool("themes-status").textContent = "Неверная палитра AriThemes."; }
+});
+themeForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  previewTheme();
+  const values = themeFields.map(key => themeForm.elements[key].value);
+  const fields = Object.fromEntries(themeFields.map((key, i) => [key, values[i]]));
+  const button = themeForm.querySelector("button");
+  button.disabled = true;
+  try {
+    const files = await toolRequest("/v1/themes/export", "POST", fields);
+    if (themeFields.some(key => fields[key] !== themeForm.elements[key].value)) return;
+    for (const ext of ["aritheme", "attheme", "tdesktop-palette"]) {
+      const link = document.createElement("a");
+      link.download = "AriGram." + ext;
+      link.textContent = link.download;
+      link.href = URL.createObjectURL(new Blob([files[ext]], {type: "text/plain"}));
+      themeURLs.push(link.href);
+      tool("themes-files").append(link, document.createElement("br"));
+    }
+  } catch (error) {
+    tool("themes-status").textContent = error.status === 401 ? "Войдите в аккаунт."
+      : error.status === 403 ? "Экспорт доступен с AriGram Premium." : "Не удалось собрать тему.";
+  } finally { button.disabled = false; }
 });
 
 function showReleases(releases) {
@@ -326,8 +360,6 @@ function showAccountTools() {
   refreshNotes();
   showStarsHistory();
   toolConfiguration.then(config => {
-    tool("ai-panel").hidden = !config.ai_available;
-    tool("ai-nav").hidden = !config.ai_available;
     if (config.test_stars_url) {
       const link = tool("stars-bot");
       link.href = config.test_stars_url;

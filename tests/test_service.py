@@ -90,6 +90,24 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout").status_code, 200)
         self.assertEqual(self.client.get("/v1/subscription").status_code, 401)
 
+    def test_palette_export_checks_session_entitlement_and_exact_colors(self):
+        path = "/v1/themes/export"
+        colors = {"accent": "#713ac1", "surface": "#000000", "bubble": "#ffffff"}
+        self.assertEqual(self.client.post(path, json=colors).status_code, 401)
+        self.sign_in(FREE_ID)
+        self.assertEqual(self.client.post(path, json=colors).status_code, 403)
+        self.assertEqual(self.client.post(path, json={**colors, "role": "FOUNDER"}).status_code, 422)
+        self.client.post("/v1/subscription/trial")
+        response = self.client.post(path, json=colors)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("chat_messageTextOut=-16777216", response.json()["attheme"])
+        self.assertIn("windowFg: #ffffff;", response.json()["tdesktop-palette"])
+        self.client.post("/v1/logout")
+        self.sign_in()
+        self.assertEqual(self.client.post(path, json=colors).json()["aritheme"], "ARI1\n#713ac1\n#000000\n#ffffff\n")
+        for value in ["url(file:///test)", "#ff00ff\nrun", "#123", 123456]:
+            self.assertEqual(self.client.post(path, json={**colors, "accent": value}).status_code, 422)
+
     def test_trial_requires_verified_free_account_and_is_once_per_account(self):
         path = "/v1/subscription/trial"
         self.assertEqual(self.client.post(path).status_code, 401)

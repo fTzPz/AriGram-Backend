@@ -1,3 +1,4 @@
+from arigram.themes import Palette
 import logging
 import os
 import re
@@ -452,6 +453,13 @@ def create_app() -> FastAPI:
     def cloud_native_revoke_owned(grant_id: cloud_native.GrantId, request: Request):
         cloud_native.revoke_owned(store, grant_id, session(request)["telegram_id"], int(time.time()))
         return Response(status_code=204)
+
+    @app.post("/v1/themes/export")
+    def export_theme(body: Palette, request: Request):
+        account = status(store, session(request)["telegram_id"], founder_id, int(time.time()))
+        if not account["all_arigram_features"]:
+            raise HTTPException(403, "AriGram Premium required")
+        return body.export()
 
     @app.get("/v1/notes")
     def personal_notes(request: Request):

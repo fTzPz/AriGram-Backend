@@ -49,7 +49,7 @@ def start_trial(store: Store, user_id: int, founder_id: int | None, now: int) ->
 
 
 def start_trial_in_transaction(db, user_id: int, founder_id: int | None, now: int) -> None:
-    if user_id == founder_id:
+    if founder_id is not None and user_id == founder_id:
         raise TrialUnavailable
     trial = trial_window(db, user_id)
     if trial and trial["expires_at"] > now:
@@ -66,7 +66,7 @@ def status(store: Store, user_id: int, founder_id: int | None, now: int, *, incl
 
 
 def status_in_transaction(db, user_id: int, founder_id: int | None, now: int, *, include_trial: bool = True) -> dict:
-    if user_id == founder_id:
+    if founder_id is not None and user_id == founder_id:
         return {
             "role": "FOUNDER",
             "plan": "LIFETIME_PREMIUM",

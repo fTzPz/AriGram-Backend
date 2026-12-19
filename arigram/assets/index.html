@@ -20,7 +20,7 @@
       <a href="#notes-panel" data-account-link hidden>AriSearch и заметки</a>
       <a href="#guard-panel">AriGuard</a>
       <a href="#moderation-panel">AriModeration</a>
-      <a href="#ai-panel" id="ai-nav" hidden>AriAI</a>
+      <a href="#themes-panel">AriThemes</a>
       <a href="#privacy-panel" data-account-link hidden>AriPrivacy</a>
       <a href="#cloud-panel" data-account-link hidden>AriGram Cloud</a>
       <a href="#vpn-access-panel" data-account-link hidden>AriVPN</a>
@@ -202,24 +202,19 @@
       </form>
       <p id="moderation-result" class="multiline" role="status"></p>
     </section>
-    <section id="ai-panel" hidden>
-      <h2>AriAI</h2>
-      <form id="ai-form">
-        <label for="ai-task">Задача</label>
-        <select id="ai-task" name="task">
-          <option value="draft">Развить идею</option>
-          <option value="rewrite">Отредактировать</option>
-          <option value="summarize">Кратко изложить</option>
-        </select>
-        <label for="ai-text">Мой текст или идея</label>
-        <textarea id="ai-text" name="text" rows="5" maxlength="4000" required></textarea>
-        <label><input name="own_text" type="checkbox" required>
-          Это мой текст, созданный вне Telegram. Разрешаю отправить его в OpenAI.
-        </label>
-        <button>Отправить в AriAI</button>
+    <section id="themes-panel">
+      <h2>AriThemes</h2>
+      <p>Проверьте сочетание цветов в диалоге. Предпросмотр и импорт палитры работают на устройстве. Для сборки пакета Premium передаются только три цвета.</p>
+      <form id="themes-form">
+        <label>Акцент <input type="color" name="accent" value="#6740ca"></label>
+        <label>Фон <input type="color" name="surface" value="#19132e"></label>
+        <label>Исходящее сообщение <input type="color" name="bubble" value="#57399f"></label>
+        <canvas id="themes-preview" width="640" height="200" aria-label="Пример диалога"></canvas>
+        <label>Открыть палитру .aritheme <input type="file" id="themes-file" accept=".aritheme"></label>
+        <button>Собрать тему · Premium</button>
       </form>
-      <p id="ai-status" role="status"></p>
-      <p id="ai-result" class="multiline"></p>
+      <p id="themes-status" role="status"></p>
+      <div id="themes-files"></div>
     </section>
     <section id="releases-panel">
       <h2>Обновления AriGram</h2>

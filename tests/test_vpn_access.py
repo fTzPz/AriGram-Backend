@@ -469,8 +469,15 @@ class ManagedVPNTests(unittest.TestCase):
         founder = self.client_for(FOUNDER)
         for index in range(5):
             self.create(founder, f"Founder device {index}")
-        self.assertEqual(founder.get("/v1/vpn/devices").json()["limit"], 5)
-        self.assertEqual(founder.post("/v1/vpn/devices", json={"name": "Sixth", "platform": "other"}).status_code, 409)
+        self.assertIsNone(founder.get("/v1/vpn/devices").json()["limit"])
+        self.assertEqual(founder.post("/v1/vpn/devices", json={"name": "Sixth", "platform": "other"}).status_code, 201)
+        devices = founder.get("/v1/vpn/devices").json()["devices"]
+        self.assertEqual(len(devices), 6)
+        self.assertTrue(all(d["can_issue_link"] for d in devices))
+        self.assertEqual(self.client.get("/v1/vpn/devices").json()["limit"], 3)
+        self.assertEqual(founder.post("/v1/vpn/devices", json={
+            "name": "Invalid", "platform": "other", "role": "FOUNDER"
+        }).status_code, 422)
 
     def test_refund_quota_and_premium_founder_restoration_preserve_link_expiry(self):
         def pay(label):
@@ -518,7 +525,7 @@ class ManagedVPNTests(unittest.TestCase):
         self.assertEqual(self.client.get("/v1/vpn/devices").json()["devices"][1]["state"], "quota_limited")
         self.client = self.client_for(USER, self.new_app(ARIGRAM_FOUNDER_TELEGRAM_ID=str(USER)))
         founder = self.client.get("/v1/vpn/devices").json()
-        self.assertEqual(founder["limit"], 5)
+        self.assertIsNone(founder["limit"])
         self.assertEqual([row["state"] for row in founder["devices"]], ["pending", "pending", "expired"])
         self.assertEqual([row["subscription_expires_at"] for row in founder["devices"]], expiries)
         confirm_nodes()

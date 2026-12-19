@@ -241,7 +241,7 @@ class TestBot:
 
     def _plans(self, db, user, now, vpn_only=False):
         if user == self.founder_id:
-            return _message(user, "Founder & Developer: бессрочный AriGram Premium, 5 VPN-профилей. Покупка не требуется.",
+            return _message(user, "Founder & Developer: бессрочный AriGram Premium и AriVPN без тарифного лимита профилей. Покупка не требуется.",
                             self._portal("#vpn-access-panel"))
         rows, text = [], ["Тестовые тарифы. Продление вручную, автоматических списаний нет."]
         if not vpn_only:
@@ -290,7 +290,9 @@ class TestBot:
         account = self.vpn._account(user, now, db)
         rows = db.execute("SELECT * FROM vpn_access_devices WHERE telegram_id = ? ORDER BY created_at DESC, id LIMIT 10",
                           (user,)).fetchall()
-        lines = [f"AriVPN · лимит {device_limit(account)} логических профилей", "Ссылки и ключи выдаются в личном кабинете."]
+        limit = device_limit(account)
+        quota = "без тарифного лимита профилей" if limit is None else f"лимит {limit} логических профилей"
+        lines = [f"AriVPN · {quota}", "Ссылки и ключи выдаются в личном кабинете."]
         buttons = []
         try:
             desired = {node.id: self.vpn._desired(db, node, now) for node in self.vpn.nodes.values()}

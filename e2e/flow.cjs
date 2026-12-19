@@ -491,6 +491,10 @@ async function check(browser) {
   await owner.goto(origin);
   await signIn(owner);
   await expectText(owner, "#status", "Founder & Developer");
+  await expectText(owner, "#vpn-access-limit", "без тарифного лимита профилей");
+  await owner.locator("#themes-form button").click();
+  await owner.locator("#themes-files a").first().waitFor();
+  assert.equal(await owner.locator("#themes-files a").count(), 3);
   assert.equal(await owner.locator("#rub-pay").isVisible(), false);
   await checkControlSupport({page, context, owner, ownerContext, ticketId, expectText, fixtureRequest, origin});
   await ownerContext.close();
@@ -502,11 +506,11 @@ async function check(browser) {
   await page.locator("#logout").click();
   await page.getByRole("button", {name: "Войти через Telegram"}).waitFor();
   assert.ok(!(await context.cookies()).some(cookie => cookie.name === "__Host-ari_session"));
-  for (const selector of ["#notes-panel", "#support", "#privacy-panel", "#ai-panel", "#pay-panel"]) {
+  for (const selector of ["#notes-panel", "#support", "#privacy-panel", "#pay-panel"]) {
     assert.equal(await page.locator(selector).isVisible(), false, `${selector} must be hidden after logout`);
   }
   assert.deepEqual(errors, []);
-  console.log(`HTTPS browser flow passed with local Telegram (${redirectLogin ? "OIDC redirect" : "popup"}), OpenAI, VPN node ACK and YooKassa fixtures: login cancellation, AriGuard, AriModeration, AriPrivacy, notes/AriSearch, support, Control/MFA, AriAI, VPN pending/ready/rotate/revoke, Stars/RUB/refund/redeem entitlement refresh, independent VPN deadlines, quota buttons, preserved secret links, duplicate webhooks, logout retry, Founder.`);
+  console.log(`HTTPS browser flow passed with local Telegram (${redirectLogin ? "OIDC redirect" : "popup"}), VPN node ACK and YooKassa fixtures: login cancellation, AriGuard, AriModeration, AriPrivacy, notes/AriSearch, support, Control/MFA, AriThemes, VPN pending/ready/rotate/revoke, Stars/RUB/refund/redeem entitlement refresh, independent VPN deadlines, quota buttons, preserved secret links, duplicate webhooks, logout retry, Founder.`);
 }
 
 (async () => {
