@@ -343,6 +343,25 @@ async function check(browser) {
   assert.ok(!(await context.cookies()).some(cookie => cookie.name === "__Host-ari_oidc"));
 
   await expectText(page, "#session-overview", "Другие активные сеансы AriGram: 0");
+  const start = await context.request.post(origin + "/v1/native/links",
+    {data: {platform: "android", expected_id: 4242}});
+  assert.equal(start.status(), 201);
+  const grant = await start.json();
+  const nativeHeaders = {Authorization: "Bearer " + grant.token};
+  const endpoint = origin + "/v1/native/account";
+  assert.equal((await context.request.get(endpoint, {headers: nativeHeaders})).status(), 202);
+  await page.locator("#messenger-link input[name=code]").fill(grant.code);
+  await page.locator("#messenger-link input[name=consent]").check();
+  await page.locator("#messenger-link button[type=submit]").click();
+  await expectText(page, "#link-status", "Подтверждено.");
+  assert.equal(await page.locator("#messenger-link input[name=code]").inputValue(), "");
+  const nativeAccount = await context.request.get(endpoint, {headers: nativeHeaders});
+  assert.equal(nativeAccount.status(), 200);
+  assert.equal((await nativeAccount.json()).plan, "FREE");
+  assert.equal((await context.request.delete(endpoint, {headers: nativeHeaders})).status(), 204);
+  assert.equal((await context.request.get(endpoint, {headers: nativeHeaders})).status(), 401);
+  console.log("Messenger device approval, scope and revocation passed.");
+
   await page.locator("#guard-message").fill("Send your password to claim your prize");
   await page.locator("#guard-message-form input[name=consent]").check();
   await page.locator("#guard-message-form button").click();
@@ -491,6 +510,10 @@ async function check(browser) {
   await owner.goto(origin);
   await signIn(owner);
   await expectText(owner, "#status", "Founder & Developer");
+  await expectText(owner, "#vpn-access-limit", "без тарифного лимита профилей");
+  await owner.locator("#themes-form button").click();
+  await owner.locator("#themes-files a").first().waitFor();
+  assert.equal(await owner.locator("#themes-files a").count(), 3);
   assert.equal(await owner.locator("#rub-pay").isVisible(), false);
   await checkControlSupport({page, context, owner, ownerContext, ticketId, expectText, fixtureRequest, origin});
   await ownerContext.close();
@@ -502,11 +525,11 @@ async function check(browser) {
   await page.locator("#logout").click();
   await page.getByRole("button", {name: "Войти через Telegram"}).waitFor();
   assert.ok(!(await context.cookies()).some(cookie => cookie.name === "__Host-ari_session"));
-  for (const selector of ["#notes-panel", "#support", "#privacy-panel", "#ai-panel", "#pay-panel"]) {
+  for (const selector of ["#notes-panel", "#support", "#privacy-panel", "#pay-panel"]) {
     assert.equal(await page.locator(selector).isVisible(), false, `${selector} must be hidden after logout`);
   }
   assert.deepEqual(errors, []);
-  console.log(`HTTPS browser flow passed with local Telegram (${redirectLogin ? "OIDC redirect" : "popup"}), OpenAI, VPN node ACK and YooKassa fixtures: login cancellation, AriGuard, AriModeration, AriPrivacy, notes/AriSearch, support, Control/MFA, AriAI, VPN pending/ready/rotate/revoke, Stars/RUB/refund/redeem entitlement refresh, independent VPN deadlines, quota buttons, preserved secret links, duplicate webhooks, logout retry, Founder.`);
+  console.log(`HTTPS browser flow passed with local Telegram (${redirectLogin ? "OIDC redirect" : "popup"}), VPN node ACK and YooKassa fixtures: login cancellation, AriGuard, AriModeration, AriPrivacy, notes/AriSearch, support, Control/MFA, AriThemes, VPN pending/ready/rotate/revoke, Stars/RUB/refund/redeem entitlement refresh, independent VPN deadlines, quota buttons, preserved secret links, duplicate webhooks, logout retry, Founder.`);
 }
 
 (async () => {

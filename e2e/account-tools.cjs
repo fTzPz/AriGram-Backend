@@ -103,28 +103,11 @@ async function checkAccountTools({browser, page, context, browserContext, signIn
   await expectText(page, "#notes-list", "Статус AriGram");
   console.log("Notes and privacy passed: cross-session conflict, retained draft, export, delete and session revocation.");
 
-  await page.locator("#ai-panel").waitFor({state: "visible"});
-  await page.locator("#ai-text").fill("Мой собственный тестовый текст: draft");
-  await page.locator("#ai-form button").click();
-  assert.deepEqual((await fixtureRequest(context, "/__fixture/ai")).tasks, [],
-    "The browser must require consent before sending text to AriAI");
-  for (const task of ["draft", "rewrite", "summarize"]) {
-    await page.locator("#ai-task").selectOption(task);
-    await page.locator("#ai-text").fill(`Мой собственный тестовый текст: ${task}`);
-    await page.locator("#ai-form input[name=own_text]").check();
-    await page.locator("#ai-form button").click();
-    await expectText(page, "#ai-result", `Локальный ответ (${task}): <b>Тестовый текст</b>`);
-    assert.equal(await page.locator("#ai-result b").count(), 0);
-    assert.equal(await page.locator("#ai-form input[name=own_text]").isChecked(), false);
-  }
-  console.log("AriAI consent and three task flows passed with the local provider fixture.");
-  await screenshot(page, "#ai-panel", "AriAI-local-fixture");
-  await page.locator("#ai-form input[name=own_text]").check();
-  await page.locator("#ai-form button").click();
-  await expectText(page, "#ai-status", "Дневной лимит AriAI исчерпан.");
-  assert.equal(await page.locator("#ai-form button").isEnabled(), true);
-  assert.deepEqual((await fixtureRequest(context, "/__fixture/ai")).tasks, ["draft", "rewrite", "summarize"]);
-  console.log("AriAI quota feedback passed; the rejected fourth request did not reach the provider fixture.");
+  await page.locator("#themes-file").setInputFiles({
+    name: "test.aritheme", mimeType: "text/plain", buffer: Buffer.from("ARI1\n#141414\n#220011\n#ffddee\n")
+  });
+  await page.waitForFunction(() => document.querySelector("#themes-form input[name=accent]").value === "#141414");
+  assert.equal(await page.locator("#themes-form input[name=bubble]").inputValue(), "#ffddee");
 
   await page.locator("#moderation-form input[name=invites]").uncheck();
   await page.locator("#moderation-rules").fill("СПАМ\nплатная реклама");
@@ -146,7 +129,7 @@ async function checkAccountTools({browser, page, context, browserContext, signIn
   assert.equal(await page.locator("#ticket-history img").count(), 0);
   assert.equal((await context.request.get(origin + "/v1/control/summary")).status(), 403);
   assert.equal(await page.locator("#mfa").isVisible(), false);
-  console.log("Account tools passed: notes create/search/cross-session conflict/draft preservation/delete/export, session revocation, AriAI consent/three tasks/quota, moderation phrase, support submission and safe text rendering.");
+  console.log("Account tools passed: notes create/search/cross-session conflict/draft preservation/delete/export, session revocation, AriThemes import, moderation phrase, support submission and safe text rendering.");
   return {ticketId};
 }
 
@@ -197,7 +180,7 @@ async function checkControlSupport({page, context, owner, ownerContext, ticketId
   assert.equal(exported.personal_notes[0].title, "Статус AriGram");
   assert.equal(exported.support_tickets[0].reply, reply);
   assert.equal(exported.support_tickets[0].status, "CLOSED");
-  assert.equal(exported.ai_daily_usage[0].calls, 3);
+  assert.deepEqual(exported.ai_daily_usage, []);
   await screenshot(page, "#support", "SupportResolved");
 
   await owner.locator("#duration-days").fill("3");

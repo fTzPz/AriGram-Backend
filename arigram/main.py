@@ -17,7 +17,8 @@ from starlette.concurrency import run_in_threadpool
 from arigram import (
     ari_ai, control, guard, notes, promotions, releases, rub_payments, support, vpn_access, vpn_pairing, vpn_profiles,
 )
-from arigram import cloud, cloud_native, deployment, rub_offers, vpn_billing
+from arigram.themes import Palette
+from arigram import cloud, cloud_native, messenger, deployment, rub_offers, vpn_billing
 from arigram.bot import ProviderUnavailable, TestBot, Update
 from arigram.catalog import Catalog, NodeId, Pool, Report
 from arigram.config import https_origin
@@ -144,7 +145,7 @@ def create_app() -> FastAPI:
     if ai_daily_limit < 1:
         raise ValueError("AriAI daily limit must be positive")
 
-    app = FastAPI(title="AriGram", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="AriGram", version="1.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     public_origin = os.getenv("ARIGRAM_PUBLIC_ORIGIN")
     app.add_middleware(RequestSecurityMiddleware,
                        public_origin=https_origin(public_origin) if public_origin else None)
@@ -453,6 +454,13 @@ def create_app() -> FastAPI:
         cloud_native.revoke_owned(store, grant_id, session(request)["telegram_id"], int(time.time()))
         return Response(status_code=204)
 
+    @app.post("/v1/themes/export")
+    def export_theme(body: Palette, request: Request):
+        account = status(store, session(request)["telegram_id"], founder_id, int(time.time()))
+        if not account["all_arigram_features"]:
+            raise HTTPException(403, "AriGram Premium required")
+        return body.export()
+
     @app.get("/v1/notes")
     def personal_notes(request: Request):
         user_id = session(request)["telegram_id"]
@@ -573,6 +581,8 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_failed(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/v1/native/"):
+            return JSONResponse({"detail": "Invalid device request"}, status_code=422)
         if request.url.path.startswith("/v1/cloud/"):
             return JSONResponse({"detail": "Invalid AriGram Cloud preferences"}, status_code=422)
         if request.url.path.startswith("/v1/vpn/pairings"):
@@ -975,4 +985,5 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "Telegram test Bot API is temporarily unavailable") from None
         return {"ok": True}
 
+    messenger.register(app, store, session, founder_id, public_origin)
     return app

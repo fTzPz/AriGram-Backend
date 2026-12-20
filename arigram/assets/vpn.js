@@ -75,7 +75,8 @@ async function vpnAccessAction(action) {
 }
 
 function renderVpnAccessDevices(data) {
-  vpnAccess("vpn-access-limit").textContent = "Лимит профилей устройств: " + data.limit;
+  vpnAccess("vpn-access-limit").textContent = data.configured && data.limit === null
+    ? "Founder · без тарифного лимита профилей" : "Лимит профилей устройств: " + data.limit;
   vpnAccess("vpn-access-create").hidden = !data.configured;
   const pairing = vpnAccess("vpn-pairing");
   const revealPairing = pairing.hidden && data.configured && location.hash === "#vpn-pairing";

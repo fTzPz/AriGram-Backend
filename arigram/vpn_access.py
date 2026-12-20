@@ -64,9 +64,10 @@ class InvalidSubscription(ValueError):
     pass
 
 
-def device_limit(account: dict) -> int:
+def device_limit(account: dict) -> int | None:
+    """Tariff quota, independent of expiring credentials and node leases."""
     if account["role"] == "FOUNDER":
-        return 5
+        return None
     return max(3 if account["plan"] == "PREMIUM" else 1, account.get("vpn_profile_limit", 0))
 
 
@@ -129,9 +130,11 @@ class ManagedVPN:
 
     @staticmethod
     def _eligible_device_ids(db, user_id: int, account: dict) -> set[str]:
+        limit = device_limit(account)
+        # SQLite LIMIT -1 returns every matching, non-revoked profile.
         return {row["id"] for row in db.execute(
             """SELECT id FROM vpn_access_devices WHERE telegram_id = ? AND revoked_at IS NULL
-               ORDER BY created_at, id LIMIT ?""", (user_id, device_limit(account)),
+               ORDER BY created_at, id LIMIT ?""", (user_id, -1 if limit is None else limit),
         )}
 
     def _credential(self, db, device_id: str, node_id: str) -> str:
@@ -172,7 +175,8 @@ class ManagedVPN:
                 positions[user_id] = 0
             positions[user_id] += 1
             account = accounts[user_id]
-            if (positions[user_id] > device_limit(account) or not row["grant_expires_at"]
+            limit = device_limit(account)
+            if ((limit is not None and positions[user_id] > limit) or not row["grant_expires_at"]
                     or row["grant_expires_at"] <= now or not self._allowed(node, account)):
                 continue
             members.append((row["id"], self._credential(db, row["id"], node.id)))
@@ -318,7 +322,8 @@ class ManagedVPN:
     def _insert_device(db, user_id: int, name: str, platform: str, now: int, account: dict) -> str:
         count = db.execute("SELECT COUNT(*) FROM vpn_access_devices WHERE telegram_id = ? AND revoked_at IS NULL",
                            (user_id,)).fetchone()[0]
-        if count >= device_limit(account):
+        limit = device_limit(account)
+        if limit is not None and count >= limit:
             raise DeviceLimit
         device_id = uuid.uuid4().hex
         db.execute("INSERT INTO vpn_access_devices VALUES (?, ?, ?, ?, ?, NULL)",

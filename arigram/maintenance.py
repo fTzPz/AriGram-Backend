@@ -66,7 +66,7 @@ def restore_candidate(source: Path, destination: Path) -> None:
         with store.transaction(write=True) as db:
             # A restored copy is not allowed to revive old web authentication,
             # in-flight approvals or a node ACK from the time of the snapshot.
-            for table in ("sessions", "login_challenges", "oidc_challenges", "vpn_pairings",
+            for table in ("messenger_links", "sessions", "login_challenges", "oidc_challenges", "vpn_pairings",
                           "vpn_pairing_outcomes", "vpn_access_leases", "vpn_health",
                           "cloud_native_access", "bot_actions", "bot_conversations"):
                 db.execute(f"DELETE FROM {table}")
