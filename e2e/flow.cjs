@@ -343,6 +343,25 @@ async function check(browser) {
   assert.ok(!(await context.cookies()).some(cookie => cookie.name === "__Host-ari_oidc"));
 
   await expectText(page, "#session-overview", "Другие активные сеансы AriGram: 0");
+  const start = await context.request.post(origin + "/v1/native/links",
+    {data: {platform: "android", expected_id: 4242}});
+  assert.equal(start.status(), 201);
+  const grant = await start.json();
+  const nativeHeaders = {Authorization: "Bearer " + grant.token};
+  const endpoint = origin + "/v1/native/account";
+  assert.equal((await context.request.get(endpoint, {headers: nativeHeaders})).status(), 202);
+  await page.locator("#messenger-link input[name=code]").fill(grant.code);
+  await page.locator("#messenger-link input[name=consent]").check();
+  await page.locator("#messenger-link button[type=submit]").click();
+  await expectText(page, "#link-status", "Подтверждено.");
+  assert.equal(await page.locator("#messenger-link input[name=code]").inputValue(), "");
+  const nativeAccount = await context.request.get(endpoint, {headers: nativeHeaders});
+  assert.equal(nativeAccount.status(), 200);
+  assert.equal((await nativeAccount.json()).plan, "FREE");
+  assert.equal((await context.request.delete(endpoint, {headers: nativeHeaders})).status(), 204);
+  assert.equal((await context.request.get(endpoint, {headers: nativeHeaders})).status(), 401);
+  console.log("Messenger device approval, scope and revocation passed.");
+
   await page.locator("#guard-message").fill("Send your password to claim your prize");
   await page.locator("#guard-message-form input[name=consent]").check();
   await page.locator("#guard-message-form button").click();

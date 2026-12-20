@@ -652,3 +652,30 @@ document.querySelector("#refresh-vpn").onclick = loadVpnNodes;
     await prepareLogin(messages.get(result));
   } else throw new Error();
 })().catch(() => { statusText.textContent = "Сервис сейчас недоступен."; });
+
+const linkForm = document.querySelector("#messenger-link");
+const linkStatus = document.querySelector("#link-status");
+linkForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const code = linkForm.elements.code.value.trim().toUpperCase();
+  if (!/^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(code)) {
+    linkStatus.textContent = "Нужен код из приложения AriGram.";
+    return;
+  }
+  const platform = linkForm.elements.platform.value;
+  const consent = linkForm.elements.consent.checked;
+  linkForm.reset();
+  try {
+    const response = await api("/v1/native/links/confirm", {platform, code, consent});
+    linkStatus.textContent = response.status === 204 ? "Подтверждено. Обновите статус в приложении."
+      : response.status === 401 ? "Войдите в кабинет." : "Проверьте код, аккаунт, платформу и срок действия.";
+  } catch { linkStatus.textContent = "Не удалось проверить результат. Проверьте статус в приложении."; }
+});
+document.querySelector("#unlink-apps").addEventListener("click", async () => {
+  if (!window.confirm("Завершить доступ всех привязанных приложений AriGram к статусу аккаунта?")) return;
+  try {
+    const response = await fetch("/v1/native/links", {method:"DELETE"});
+    linkStatus.textContent = response.status === 204 ? "Доступ приложений отозван." : "Не удалось отозвать доступ.";
+  } catch { linkStatus.textContent = "Сеть недоступна. Повторите отзыв."; }
+});
+logout.addEventListener("click", () => { linkForm.reset(); linkStatus.textContent = ""; });

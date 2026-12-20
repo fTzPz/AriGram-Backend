@@ -30,6 +30,16 @@
     </nav>
     <section id="privacy-panel" hidden>
       <h2>AriPrivacy</h2>
+      <form id="messenger-link">
+        <h3 id="link-app">Привязать приложение AriGram</h3>
+        <p>Откройте настройки в своём приложении. Используйте только код, который запросили сами. Никогда не вводите здесь код Telegram или пароль.</p>
+        <label>Устройство <select name="platform"><option value="android">Android</option><option value="windows">Windows</option></select></label>
+        <label>Код AriGram <input name="code" autocomplete="off" maxlength="14" placeholder="XXXX-XXXX-XXXX" required></label>
+        <label><input type="checkbox" name="consent" required> Разрешаю приложению читать статус подписки, роль, тему Cloud и число открытых обращений до выхода из этого сеанса, максимум 24 часа.</label>
+        <button type="submit">Подтвердить привязку</button>
+        <button type="button" id="unlink-apps">Отозвать все привязки AriGram</button>
+        <p role="status" id="link-status"></p>
+      </form>
       <a id="export" href="/v1/privacy/export">Скачать мои данные AriGram</a>
       <p id="session-overview" role="status"></p>
       <button id="refresh-sessions" type="button">Проверить активные сеансы AriGram</button>

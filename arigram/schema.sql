@@ -304,3 +304,16 @@ CREATE TABLE IF NOT EXISTS bot_conversations (
     expires_at INTEGER NOT NULL,
     PRIMARY KEY (bot_id, telegram_id)
 );
+
+CREATE TABLE IF NOT EXISTS messenger_links (
+    token_digest TEXT PRIMARY KEY,
+    code_digest TEXT UNIQUE,
+    expected_id INTEGER NOT NULL,
+    platform TEXT NOT NULL CHECK(platform IN ('android','windows')),
+    peer_digest TEXT NOT NULL,
+    session_digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    CHECK ((session_digest IS NULL) != (code_digest IS NULL))
+);
+CREATE INDEX IF NOT EXISTS messenger_link_expiry ON messenger_links(expires_at);
+CREATE INDEX IF NOT EXISTS messenger_link_parent ON messenger_links(session_digest);
