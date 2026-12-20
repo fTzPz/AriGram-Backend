@@ -98,6 +98,36 @@ class MessengerTests(unittest.TestCase):
         self.now+=86400
         self.check(401)
 
+    def test_retry_after_tracks_remaining_lifetime(self):
+        self.request()
+        self.now += 75
+        for _ in range(7):
+            self.request()
+        body = {"expected_id": 246, "platform": "windows"}
+        response = self.native.post(LINK, json=body)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["retry-after"], "225")
+        self.now += 225
+        self.assertEqual(self.native.post(LINK, json=body).status_code, 201)
+
+    def test_plan_and_device_expiry_are_independent(self):
+        self.request()
+        self.approve()
+        founder = self.check(200)
+        self.assertEqual(founder["role"], "FOUNDER")
+        self.assertIsNone(founder["premium_until"])
+        self.assertEqual(founder["expires_at"], self.now + 86400)
+        self.request(450)
+        owner = self.web(450)
+        self.approve(owner)
+        basic = self.check(200)
+        self.assertEqual((basic["role"], basic["plan"]), ("USER", "FREE"))
+        self.assertEqual(owner.post("/v1/subscription/trial").status_code, 200)
+        paid = self.check(200)
+        self.assertEqual((paid["role"], paid["plan"]), ("USER", "PREMIUM"))
+        self.assertGreater(paid["premium_until"], self.now)
+        self.assertEqual(paid["expires_at"], basic["expires_at"])
+
     def test_unconfigured_and_invalid(self):
         with patch.dict(os.environ,{"ARIGRAM_DB":str(self.db)},clear=True):
             client = TestClient(create_app(),base_url=ORIGIN)

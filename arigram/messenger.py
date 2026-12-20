@@ -65,12 +65,15 @@ def register(app, store, session, founder_id, origin):
         peer = digest((request.client.host if request.client else "").encode().hex())
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM messenger_links WHERE expires_at <= ?", (now,))
-            count, local = db.execute(
-                "SELECT COUNT(*), COUNT(CASE WHEN peer_digest=? THEN 1 END) "
-                "FROM messenger_links WHERE session_digest IS NULL", (peer,)
+            count, local, first, first_local = db.execute(
+                "SELECT COUNT(*), COUNT(CASE WHEN peer_digest=? THEN 1 END), "
+                "MIN(expires_at), MIN(CASE WHEN peer_digest=? THEN expires_at END) "
+                "FROM messenger_links WHERE session_digest IS NULL", (peer, peer)
             ).fetchone()
             if count >= 512 or local >= 8:
-                raise HTTPException(429, "Too many pending requests", headers={"Retry-After": str(PENDING)})
+                # The per-peer limit may remain full after a global slot opens.
+                retry = (first_local if local >= 8 else first) - now
+                raise HTTPException(429, "Too many pending requests", headers={"Retry-After": str(retry)})
             code = "-".join("".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(4))
                             for _ in range(3))
             token = "ag1_" + secrets.token_urlsafe(32)
